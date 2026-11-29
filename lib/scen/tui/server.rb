@@ -109,7 +109,7 @@ module Scen
         end
 
         # This client attaches to Scen's private Tmux server from the caller's
-        # terminal. It must not inherit the caller\x27s Tmux context, or Tmux
+        # terminal. It must not inherit the caller's Tmux context, or Tmux
         # rejects the attach as a nested client.
         @attached_pid = Process.spawn(
           { "TMUX" => nil, "TMUX_PANE" => nil },
