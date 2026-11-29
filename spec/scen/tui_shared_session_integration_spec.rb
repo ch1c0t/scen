@@ -17,7 +17,8 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
     client_pid = nil
 
     Dir.mktmpdir("scen-shared-tmux") do |directory|
-      tmux_environment = { "TMUX_TMPDIR" => directory, "TMUX" => nil, "TMUX_PANE" => nil }
+      tmux_environment = { "TMUX" => nil, "TMUX_PANE" => nil, "TERM" => "xterm-256color" }
+      socket = File.join(directory, "tmux.sock")
       begin
         env_file = File.join(directory, "outer-pane.env")
         marker = File.join(directory, "scenario-started")
@@ -25,7 +26,7 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
         FileUtils.mkdir_p(scenario_dir)
 
         _stdout, stderr, status = Open3.capture3(
-          tmux_environment, "tmux", "-f", "/dev/null", "new-session", "-d",
+          tmux_environment, "tmux", "-S", socket, "-f", "/dev/null", "new-session", "-d",
           "-s", "outer", "-x", "100", "-y", "32",
           "env > #{Shellwords.escape(env_file)}; sleep 30"
         )
@@ -42,10 +43,10 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
         expect(pane_environment.fetch("TMUX")).not_to be_empty
 
         master, client_pid = PTY.spawn(
-          tmux_environment, "tmux", "-f", "/dev/null", "attach-session", "-t", "outer"
+          tmux_environment, "tmux", "-S", socket, "-f", "/dev/null", "attach-session", "-t", "outer"
         )
         capture_tmux = lambda do |*arguments|
-          stdout, stderr, status = Open3.capture3(tmux_environment, "tmux", "-f", "/dev/null", *arguments)
+          stdout, stderr, status = Open3.capture3(tmux_environment, "tmux", "-S", socket, "-f", "/dev/null", *arguments)
           raise "tmux #{arguments.join(' ')} failed: #{stderr}" unless status.success?
 
           stdout
@@ -121,7 +122,7 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
           Process.wait(client_pid) rescue nil
         end
         master&.close unless master&.closed?
-        Open3.capture3(tmux_environment, "tmux", "-f", "/dev/null", "kill-server") if tmux_environment
+        Open3.capture3(tmux_environment, "tmux", "-S", socket, "-f", "/dev/null", "kill-server") if tmux_environment
       end
     end
   end
