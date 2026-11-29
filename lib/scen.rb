@@ -21,3 +21,5 @@ module Scen
     end
   end
 end
+
+require_relative "scen/runner"
