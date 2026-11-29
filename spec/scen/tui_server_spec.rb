@@ -18,4 +18,53 @@ RSpec.describe Scen::TUI::Server do
       server.send(:attach, "acceptance")
     end
   end
+
+  describe "shared visible sessions" do
+    around do |example|
+      previous = {
+        "SCEN_TMUX_SHARED" => ENV["SCEN_TMUX_SHARED"],
+        "SCEN_TMUX_SESSION" => ENV["SCEN_TMUX_SESSION"],
+        "SCEN_TMUX_ORIGINAL_PANE" => ENV["SCEN_TMUX_ORIGINAL_PANE"]
+      }
+      ENV["SCEN_TMUX_SHARED"] = "1"
+      ENV["SCEN_TMUX_SESSION"] = "scen-unit-test"
+      ENV["SCEN_TMUX_ORIGINAL_PANE"] = "%99"
+      example.run
+    ensure
+      previous.each { |key, value| ENV[key] = value }
+    end
+
+    it "uses one run session and creates a separate window for each TUI" do
+      server = described_class.new(show: true, keep: false)
+      calls = []
+      windows = ["@1 %1\n", "@2 %2\n"]
+
+      allow(server.client).to receive(:run) do |*arguments, **_options|
+        calls << arguments
+        if %w[new-session new-window].include?(arguments.first)
+          windows.shift
+        else
+          ""
+        end
+      end
+
+      server.create_session(name: "first", command: ["sh", "-c", "sleep 10"],
+                            columns: 90, rows: 28, cwd: Dir.pwd, env: {})
+      server.create_session(name: "second", command: ["sh", "-c", "sleep 10"],
+                            columns: 110, rows: 35, cwd: Dir.pwd, env: {})
+
+      expect(calls.count { |arguments| arguments.first == "new-session" }).to eq(1)
+      expect(calls.count { |arguments| arguments.first == "new-window" }).to eq(1)
+      expect(calls).to include(["switch-client", "-t", "%1"], ["switch-client", "-t", "%2"])
+      expect(server.pane_target("first")).to eq("%1")
+      expect(server.window_target("second")).to eq("@2")
+
+      server.remove_session("second")
+      expect(calls).to include(["switch-client", "-t", "%1"], ["kill-window", "-t", "@2"])
+
+      server.close
+      expect(calls).to include(["switch-client", "-t", "%99"],
+                               ["kill-session", "-t", "=scen-unit-test"])
+    end
+  end
 end
