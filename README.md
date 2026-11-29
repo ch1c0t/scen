@@ -7,6 +7,14 @@ language. RSpec provides the scenario DSL and matchers; Tmux provides a real
 pseudo-terminal, keyboard input, screen capture, resizing, and isolated TUI
 sessions.
 
+## Requirements
+
+- Ruby 3.4 or newer.
+- Tmux on the acceptance-test host.
+
+The CI matrix covers the minimum supported Ruby (3.4) and the current stable
+major release (4.0).
+
 ## Installation
 
 Add the gem to the test bundle:

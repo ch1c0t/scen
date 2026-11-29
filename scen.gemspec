@@ -10,7 +10,7 @@ Gem::Specification.new do |spec|
   spec.description = "Run isolated Ruby/RSpec acceptance scenarios and drive TUIs through private tmux pseudo-terminals."
   spec.homepage = "https://github.com/ch1c0t/scen"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.1"
+  spec.required_ruby_version = ">= 3.4"
   spec.files = Dir["lib/**/*.rb", "bin/*", "README.md", "LICENSE", "docs/**/*.md", "examples/**/*.rb"]
   spec.bindir = "bin"
   spec.executables = ["scen"]
