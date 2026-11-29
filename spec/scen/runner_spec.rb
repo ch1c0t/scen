@@ -55,7 +55,9 @@ RSpec.describe Scen::Runner do
         require "scen/rspec"
         RSpec.describe "slow" do
           scenario "never completes" do
-            step "sleep" { sleep 10 }
+            step "sleep" do
+              sleep 10
+            end
           end
         end
       RUBY
