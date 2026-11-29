@@ -60,10 +60,12 @@ RSpec.describe Scen::Runner do
         end
       RUBY
 
-      runner = described_class.new(directory: scenario_dir, timeout: 0.2,
+      runner = described_class.new(directory: scenario_dir, timeout: 1.0,
                                    report_root: File.join(directory, "runs"), output: StringIO.new)
       expect(runner.run).to eq(1)
-      expect(runner.report.results.first.status).to eq(:timed_out)
+      result = runner.report.results.first
+      diagnostic = File.read(result.log_path)
+      expect(result.status).to eq(:timed_out), "Expected timeout; exit=#{result.exit_code.inspect}\n#{diagnostic}"
       expect(File.read(File.join(runner.report.directory, "report.md"))).to include("TIMED_OUT")
     end
   end
