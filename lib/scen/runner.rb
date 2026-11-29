@@ -119,13 +119,21 @@ module Scen
     end
 
     def execute(path, log_path)
-      command = child_command(path)
-      tmux_socket = "scen-#{Process.pid}-#{SecureRandom.hex(4)}"
+      tmux_socket = show ? nil : "scen-#{Process.pid}-#{SecureRandom.hex(4)}"
+      tmux_session = show ? "scen-#{Process.pid}-#{SecureRandom.hex(4)}" : nil
+      original_pane = show && !ENV["TMUX"].to_s.empty? ? ENV["TMUX_PANE"] : nil
+      if show && !ENV["TMUX"].to_s.empty? && original_pane.to_s.empty?
+        raise ConfigurationError, "--show inside Tmux requires TMUX_PANE to identify the current pane"
+      end
+
       environment = {
         "SCEN_SHOW" => show ? "1" : "0",
         "SCEN_KEEP" => keep ? "1" : "0",
         "SCEN_STEP_DELAY" => step_delay.to_s,
-        "SCEN_TMUX_SOCKET" => tmux_socket
+        "SCEN_TMUX_SHARED" => show ? "1" : nil,
+        "SCEN_TMUX_SOCKET" => tmux_socket,
+        "SCEN_TMUX_SESSION" => tmux_session,
+        "SCEN_TMUX_ORIGINAL_PANE" => original_pane
       }
       started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       status = nil
@@ -135,7 +143,7 @@ module Scen
       File.open(log_path, "wb") do |log|
         reader, writer = IO.pipe
         spawn_options = { in: File::NULL, out: writer, err: writer, pgroup: !show }
-        pid = Process.spawn(environment, *command, **spawn_options)
+        pid = Process.spawn(environment, *child_command(path), **spawn_options)
         writer.close
         reader_eof = false
         begin
@@ -183,17 +191,21 @@ module Scen
           writer.close unless writer.closed?
         end
         status ||= :failed
-        cleanup_tmux_server(tmux_socket) unless keep
         [status, exit_code]
       end
     rescue Interrupt
       terminate_process_group(pid) if pid
-      cleanup_tmux_server(tmux_socket) unless keep
       Process.wait(pid) rescue nil if pid
       raise
     rescue Errno::ENOENT => error
       File.write(log_path, "Could not start scenario runner: #{error.message}\n")
       [:failed, 127]
+    ensure
+      if show
+        cleanup_tmux_session(tmux_session, original_pane) unless keep
+      else
+        cleanup_tmux_server(tmux_socket) unless keep
+      end
     end
 
     def child_command(path)
@@ -220,6 +232,27 @@ module Scen
     def cleanup_tmux_server(socket)
       executable = ENV.fetch("SCEN_TMUX", "tmux")
       Open3.capture3(executable, "-L", socket, "-f", "/dev/null", "kill-server")
+    rescue Errno::ENOENT
+      nil
+    end
+
+    def cleanup_tmux_session(session_name, original_pane)
+      return unless session_name
+
+      command = [ENV.fetch("SCEN_TMUX", "tmux"), "-f", "/dev/null"]
+      Open3.capture3(*command, "switch-client", "-t", original_pane) if original_pane
+
+      _stdout, _stderr, status = Open3.capture3(*command, "has-session", "-t", "=#{session_name}")
+      return unless status.success?
+
+      clients, _stderr, = Open3.capture3(*command, "list-clients", "-F", '#{client_name} #{client_session}')
+      clients.each_line do |line|
+        client_name, client_session = line.strip.split(" ", 2)
+        next unless client_session == session_name
+
+        Open3.capture3(*command, "detach-client", "-t", client_name)
+      end
+      Open3.capture3(*command, "kill-session", "-t", "=#{session_name}")
     rescue Errno::ENOENT
       nil
     end
