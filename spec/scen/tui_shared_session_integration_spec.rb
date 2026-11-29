@@ -116,14 +116,13 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
         expect(original_pane).to match(/\A%\d+\z/)
       ensure
         previous_environment&.each { |key, value| ENV[key] = value }
+        if client_pid
+          Process.kill("TERM", client_pid) rescue nil
+          Process.wait(client_pid) rescue nil
+        end
+        master&.close unless master&.closed?
+        Open3.capture3(tmux_environment, "tmux", "-f", "/dev/null", "kill-server") if tmux_environment
       end
-    ensure
-      if client_pid
-        Process.kill("TERM", client_pid) rescue nil
-        Process.wait(client_pid) rescue nil
-      end
-      master&.close unless master&.closed?
-      Open3.capture3(tmux_environment, "tmux", "-f", "/dev/null", "kill-server") if tmux_environment
     end
   end
 end
