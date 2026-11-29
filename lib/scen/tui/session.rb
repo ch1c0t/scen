@@ -118,7 +118,7 @@ module Scen
         ensure_started!
         raise ArgumentError, "Terminal dimensions must be positive" unless columns.to_i.positive? && rows.to_i.positive?
 
-        TUI.server_client.run("resize-window", "-t", name, "-x", columns.to_s, "-y", rows.to_s)
+        TUI.server_client.run("resize-window", "-t", TUI.server.window_target(name), "-x", columns.to_s, "-y", rows.to_s)
         @columns = columns.to_i
         @rows = rows.to_i
         self
@@ -126,7 +126,7 @@ module Scen
 
       def alive?
         return false unless @started && !@stopped
-        return false unless TUI.server_client.success?("has-session", "-t", name)
+        return false unless TUI.server.session_exists?(name)
 
         !pane_dead?
       rescue TUI::Error
@@ -151,7 +151,7 @@ module Scen
       private
 
       def target
-        "#{name}:0.0"
+        TUI.server.pane_target(name)
       end
 
       def pane_dead?
