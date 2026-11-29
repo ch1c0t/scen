@@ -108,7 +108,11 @@ module Scen
           raise TUI::Error, "--show needs an interactive terminal: #{error.message}"
         end
 
+        # This client attaches to Scen's private Tmux server from the caller's
+        # terminal. It must not inherit the caller's Tmux context, or Tmux
+        # rejects the attach as a nested client.
         @attached_pid = Process.spawn(
+          { "TMUX" => nil, "TMUX_PANE" => nil },
           @client.executable, "-L", socket, "-f", "/dev/null", "attach-session", "-t", name,
           in: @attached_tty, out: @attached_tty, err: @attached_tty
         )
