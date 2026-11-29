@@ -50,7 +50,7 @@ module Scen
       def display_message(message)
         return unless @attached_pid
 
-        safe_message = message.to_s.gsub(/[\r\n]/, " ")[0, 180]
+        safe_message = message.to_s.gsub(/[\\r\\n]/, " ")[0, 180]
         @client.run("display-message", "-d", "10000", safe_message, allow_failure: true)
       end
 
@@ -96,7 +96,7 @@ module Scen
       end
 
       def validate_environment_key!(key)
-        return if key.to_s.match?(/\A[A-Za-z_][A-Za-z0-9_]*\z/)
+        return if key.to_s.match?(/\\A[A-Za-z_][A-Za-z0-9_]*\\z/)
 
         raise ConfigurationError, "Invalid environment variable name: #{key.inspect}"
       end
@@ -108,7 +108,11 @@ module Scen
           raise TUI::Error, "--show needs an interactive terminal: #{error.message}"
         end
 
+        # This client attaches to Scen\x27s private Tmux server from the caller\x27s
+        # terminal. It must not inherit the caller\x27s Tmux context, or Tmux
+        # rejects the attach as a nested client.
         @attached_pid = Process.spawn(
+          { "TMUX" => nil, "TMUX_PANE" => nil },
           @client.executable, "-L", socket, "-f", "/dev/null", "attach-session", "-t", name,
           in: @attached_tty, out: @attached_tty, err: @attached_tty
         )
