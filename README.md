@@ -97,9 +97,15 @@ For an interactive run:
 
     bundle exec scen --show --step-delay 0.8
 
---show attaches to a private Tmux server, not your regular Tmux server. The
-application owns the terminal screen; scenario progress appears in the status
-line. The test process streams output when not in show mode.
+--show creates one run-scoped session on the default Tmux server. Each TUI
+created by a scenario gets its own window in that session. When Scen is run
+inside Tmux, it switches the current client into the run session and restores
+the original pane when the run finishes. Outside Tmux, it attaches a client to
+the same default server. It never kills the user's Tmux server or other
+sessions. Headless runs continue to use a private server for isolation.
+
+The application owns the terminal screen; scenario progress appears in the
+status line. The test process streams output when not in show mode.
 
 Each scenario file runs in its own Ruby process. A run creates .scen/runs/
 with per-scenario logs and a Markdown report listing every discovered
