@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+
+File.open(ENV.fetch("SCEN_TMUX_LOG"), "a") { |file| file.puts(JSON.generate(ARGV)) }
+
+if ARGV.include?("capture-pane")
+  puts "FAKE_SCREEN_READY"
+elsif ARGV.include?("display-message") && ARGV.include?("-p")
+  puts(ARGV.include?('#{pane_dead}') ? ENV.fetch("SCEN_FAKE_PANE_DEAD", "0") : "fake-message")
+end
