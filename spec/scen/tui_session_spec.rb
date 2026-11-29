@@ -6,15 +6,17 @@ RSpec.describe Scen::TUI::Session do
     previous_log = ENV["SCEN_TMUX_LOG"]
     previous_dead = ENV["SCEN_FAKE_PANE_DEAD"]
     ENV["SCEN_TMUX"] = File.expand_path("../fixtures/fake_tmux", __dir__)
-    Dir.mktmpdir("scen-tmux") do |directory|
-      ENV["SCEN_TMUX_LOG"] = File.join(directory, "calls.jsonl")
-      example.run
+    begin
+      Dir.mktmpdir("scen-tmux") do |directory|
+        ENV["SCEN_TMUX_LOG"] = File.join(directory, "calls.jsonl")
+        example.run
+      end
+    ensure
+      Scen::TUI.cleanup
+      ENV["SCEN_TMUX"] = previous_tmux
+      ENV["SCEN_TMUX_LOG"] = previous_log
+      ENV["SCEN_FAKE_PANE_DEAD"] = previous_dead
     end
-  ensure
-    ENV["SCEN_TMUX"] = previous_tmux
-    ENV["SCEN_TMUX_LOG"] = previous_log
-    ENV["SCEN_FAKE_PANE_DEAD"] = previous_dead
-    Scen::TUI.cleanup
   end
 
   it "starts an application and exposes terminal controls" do

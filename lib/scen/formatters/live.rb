@@ -5,7 +5,7 @@ require "rspec/core/formatters"
 module Scen
   module Formatters
     class Live
-      RSpec::Core::Formatters.register self, :example_started, :example_passed,
+      ::RSpec::Core::Formatters.register self, :example_started, :example_passed,
                                        :example_failed, :example_pending, :dump_failures
 
       def initialize(output)
