@@ -171,12 +171,12 @@ module Scen
         "",
         "## Summary",
         "",
-        "| Unit | Total | Passed | Failed | Pending | Skipped | Timed out | Interrupted |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|"
+        "| Unit | Total | Passed | Failed | Errors | Pending | Skipped | Timed out | Interrupted |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
       ]
       %i[files scenarios steps].each do |unit|
         values = summary_data.fetch(unit)
-        lines << "| #{unit.to_s.capitalize} | #{values[:total]} | #{values[:passed]} | #{values[:failed]} | #{values[:pending]} | #{values[:skipped]} | #{values[:timed_out]} | #{values[:interrupted]} |"
+        lines << "| #{unit.to_s.capitalize} | #{values[:total]} | #{values[:passed]} | #{values[:failed]} | #{values[:error]} | #{values[:pending]} | #{values[:skipped]} | #{values[:timed_out]} | #{values[:interrupted]} |"
       end
 
       lines.concat(["", "## Scenario files", "",
@@ -185,6 +185,19 @@ module Scen
       results.each do |result|
         log = relative_path(result.log_path)
         lines << "| #{display_path(result.path)} | **#{result.status.to_s.upcase}** | #{format("%.2f", result.duration)}s | #{result.scenarios.length} | #{result.exit_code.nil? ? "—" : result.exit_code} | [log](#{log}) |"
+      end
+
+      file_errors = results.select { |result| result.error && result.scenarios.empty? }
+      unless file_errors.empty?
+        lines.concat(["", "## Scenario file errors", ""])
+        file_errors.each do |result|
+          lines << "### #{display_path(result.path)}"
+          lines << ""
+          lines << "> #{markdown_cell(result.error)}"
+          lines << ""
+          lines << "- Log: [#{relative_path(result.log_path)}](#{relative_path(result.log_path)})"
+          lines << ""
+        end
       end
 
       lines.concat(["", "## Scenarios", "",
@@ -252,12 +265,13 @@ module Scen
 
     def write_junit
       scenarios = results.flat_map { |result| result.scenarios.map { |scenario| [result, scenario] } }
-      fallback_files = results.select { |result| result.scenarios.empty? && !result.passed? }
-      tests = scenarios.length + fallback_files.length
+      fallback_files = results.select { |result| result.scenarios.empty? && !result.passed? && !result.skipped? }
+      skipped_files = results.select { |result| result.scenarios.empty? && result.skipped? }
+      tests = scenarios.length + fallback_files.length + skipped_files.length
       failures = scenarios.count { |_file, scenario| scenario.status == :failed }
       errors = scenarios.count { |_file, scenario| %i[timed_out interrupted error].include?(scenario.status) } + fallback_files.count
       skipped = scenarios.count { |_file, scenario| %i[pending skipped].include?(scenario.status) } +
-                results.count(&:skipped?)
+                skipped_files.length
       duration = results.sum(&:duration)
 
       lines = [
@@ -283,6 +297,12 @@ module Scen
       fallback_files.each do |file|
         lines << %(  <testcase classname="#{xml(display_path(file.path))}" name="scenario file execution" time="#{format("%.3f", file.duration)}">)
         lines << %(    <error type="#{xml(file.status.to_s)}" message="#{xml(file.error || "Scenario file did not complete successfully")}">#{xml(file.error || "See #{relative_path(file.log_path)}")}</error>)
+        lines << "  </testcase>"
+      end
+
+      skipped_files.each do |file|
+        lines << %(  <testcase classname="#{xml(display_path(file.path))}" name="scenario file skipped" time="0.000">)
+        lines << %(    <skipped message="Skipped by fail-fast"/>)
         lines << "  </testcase>"
       end
 

@@ -19,8 +19,10 @@ module Scen
 
         call_site = caller_locations(1, 1).first
         source_path = metadata[:file_path] || call_site&.path
+        source_path = File.expand_path(source_path) if source_path
+        source_path = source_path.delete_prefix("#{Dir.pwd}/") if source_path
         source_line = metadata[:line_number] || call_site&.lineno
-        scenario_id = "#{File.expand_path(source_path.to_s)}:#{source_line || 0}:#{description}"
+        scenario_id = "#{source_path || "unknown"}:#{source_line || 0}:#{description}"
         scenario_metadata = metadata.merge(
           scenario: true,
           scen_id: scenario_id,

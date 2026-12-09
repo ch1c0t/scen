@@ -11,7 +11,9 @@ module Scen
         root = ENV["SCEN_ARTIFACTS_DIR"]
         return [] unless root && !root.empty?
 
-        safe_name = session.name.to_s.gsub(/[^A-Za-z0-9_.-]/, "-")
+        scenario_scope = ENV["SCEN_CURRENT_SCENARIO_ID"].to_s.gsub(/[^A-Za-z0-9_.-]/, "-")
+        scenario_scope = scenario_scope[-60, 60] if scenario_scope.length > 60
+        safe_name = [scenario_scope, session.name].reject(&:empty?).join("-").gsub(/[^A-Za-z0-9_.-]/, "-")
         directory = File.join(root, "sessions", safe_name)
         FileUtils.mkdir_p(directory)
 
@@ -25,6 +27,7 @@ module Scen
           session: session.name,
           terminal: { columns: session.columns, rows: session.rows },
           expected: expected,
+          process_alive: (session.alive? rescue nil),
           timeout_ms: (timeout.to_f * 1000).round,
           cwd: cwd,
           command: command,

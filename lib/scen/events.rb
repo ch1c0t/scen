@@ -37,7 +37,7 @@ module Scen
           backtrace: Array(error.backtrace).first(40)
         }
 
-        if error.is_a?(TUI::ExpectationError)
+        if defined?(TUI::ExpectationError) && error.is_a?(TUI::ExpectationError)
           payload[:expected] = error.expected
           payload[:session] = error.session_name
           payload[:timeout_ms] = (error.timeout.to_f * 1000).round if error.timeout
