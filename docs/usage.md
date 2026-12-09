@@ -30,8 +30,14 @@ Tmux socket and an attach command.
 
 start accepts argv arrays (recommended) or shell command strings. Use cwd:
 and env: to control the child process. Each TUI session runs in a dedicated
-Tmux session. screen captures the visible screen, and screen(history: true)
-also includes scrollback.
+Tmux session. screen and visible_screen capture the buffer currently displayed.
+screen(alternate: true) asks Tmux for its separate alternate buffer, which can
+be the saved, inactive buffer while a full-screen application is running.
+screen(history: true) also includes scrollback. Raw pane output can be recorded with `tui(capture_output: true)`
+or by setting `SCEN_CAPTURE_PTY=1` for the run. This uses tmux `pipe-pane` and
+stores the byte stream as `pty-output.bin` on a failed terminal expectation; the
+UTF-8-scrubbed companion is `pty-output.txt`. Capture is opt-in because terminal
+output may contain credentials or other sensitive data.
 
 ## Synchronization
 
@@ -64,6 +70,16 @@ metadata.json before Tmux cleanup. Artifact metadata records the executable
 name and environment variable names, but not command arguments or environment
 values.
 
+Scenario code can preserve temporary diagnostic files before teardown:
+
+    attach_file(File.join(config_dir, "zshrc"), name: "zshrc.txt")
+    attach_text(stderr, name: "interms.stderr.txt")
+
+Attachments are copied immediately into the current scenario report and linked
+from the Markdown failure activity. File attachments are limited to 5 MiB by
+default (`max_bytes:` can change the limit). Attach only data that is safe to
+store in the report; redact secrets before attaching.
+
 
 ## Failure diagnostics and activity trace
 
@@ -77,16 +93,25 @@ The artifacts for a TUI expectation failure include:
 - `screen.txt`: whitespace-compacted visible screen.
 - `screen.raw.txt`: unmodified text returned by tmux for that screen.
 - `screen.ansi.txt`: screen capture with terminal attributes preserved.
-- `alternate-screen.txt` and `alternate-screen.ansi.txt`: alternate-screen
-  captures, useful for full-screen applications.
+- `alternate-screen.txt` and `alternate-screen.ansi.txt`: Tmux's separate
+  alternate-buffer capture; the ordinary screen files represent the buffer
+  currently displayed, including an active full-screen alternate screen.
 - `scrollback.txt` and `scrollback.ansi.txt`: terminal history.
 - `pane.json`: pane PID, TTY, current command/path, dimensions, dead state,
   exit status, and alternate-screen state when tmux exposes them.
-- `processes.txt`: the pane process and descendants, showing command names and
-  process state but not full command arguments.
+- `processes.txt` and `processes.json`: the pane process and descendants,
+  including PID/PPID/state, working directory, executable and stdin/stdout/stderr
+  targets where the operating system exposes them. Full argv and environment
+  values are not dumped.
+- `tty-state.txt`: terminal line settings from `stty -a`, when available.
+- `pty-output.bin` and `pty-output.txt`: raw pane output bytes and a UTF-8-scrubbed
+  view when raw capture is enabled.
 
 Each scenario's JSON result also contains an `activity` array. It records
-TUI starts, key presses, typed character counts, terminal resizes, and
-expectation start/pass/fail events. Typed text and environment values are not
+TUI starts, key presses, typed character counts, terminal resizes, content-free
+PTY output byte counts and alternate-screen transitions, raw output capture,
+attached artifacts, and expectation start/pass/fail events. Typed text is never
+recorded. Only a small allowlist of terminal and shell startup variables is
+included in terminal metadata; arbitrary application environment values are not
 recorded. The Markdown failure section shows this timeline for failed
 scenarios; the same structured events are available in `events.jsonl`.

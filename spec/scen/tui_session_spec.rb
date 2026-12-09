@@ -7,6 +7,7 @@ RSpec.describe Scen::TUI::Session do
     previous_dead = ENV["SCEN_FAKE_PANE_DEAD"]
     previous_artifacts = ENV["SCEN_ARTIFACTS_DIR"]
     previous_alternate = ENV["SCEN_FAKE_ALTERNATE_ON"]
+    previous_capture = ENV["SCEN_CAPTURE_PTY"]
     ENV["SCEN_TMUX"] = File.expand_path("../fixtures/fake_tmux", __dir__)
     begin
       Dir.mktmpdir("scen-tmux") do |directory|
@@ -21,6 +22,7 @@ RSpec.describe Scen::TUI::Session do
       ENV["SCEN_FAKE_PANE_DEAD"] = previous_dead
       ENV["SCEN_ARTIFACTS_DIR"] = previous_artifacts
       ENV["SCEN_FAKE_ALTERNATE_ON"] = previous_alternate
+      ENV["SCEN_CAPTURE_PTY"] = previous_capture
     end
   end
 
@@ -44,17 +46,18 @@ RSpec.describe Scen::TUI::Session do
     expect(calls.flatten).to include("new-session", "capture-pane", "send-keys", "resize-window")
   end
 
-  it "uses the alternate screen when the application is displaying it" do
+  it "captures the currently displayed screen even when the alternate buffer is active" do
     ENV["SCEN_FAKE_ALTERNATE_ON"] = "1"
     session = described_class.new(name: "alternate", columns: 100, rows: 32)
     session.start(["ruby", "-e", "sleep"])
 
     expect(session.pane_metadata["alternate_screen_active"]).to be(true)
-    expect(session.visible_screen).to include("FAKE_ALTERNATE_SCREEN_READY")
-    expect(session.visible?("FAKE_ALTERNATE_SCREEN_READY")).to be(true)
+    expect(session.visible_screen).to include("FAKE_SCREEN_READY")
+    expect(session.visible?("FAKE_SCREEN_READY")).to be(true)
 
     calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
-    expect(calls.any? { |call| call.include?("capture-pane") && call.include?("-a") }).to be(true)
+    expect(calls.any? { |call| call.include?("capture-pane") && !call.include?("-a") }).to be(true)
+    expect(calls.none? { |call| call.include?("capture-pane") && call.include?("-a") }).to be(true)
   end
 
   it "captures terminal expectation diagnostics before cleanup" do
@@ -82,11 +85,59 @@ RSpec.describe Scen::TUI::Session do
     metadata = JSON.parse(File.read(metadata_path))
     expect(metadata.dig("expectation", "expected")).to eq(["MISSING_MARKER"])
     expect(metadata.dig("captures", "screen.txt", "empty")).to be(false)
+    expect(metadata.dig("diagnostic_environment")).to be_a(Hash)
+    expect(error.artifacts.map { |artifact| File.basename(artifact[:path]) })
+      .to include("processes.json", "processes.txt", "tty-state.txt")
+    error.artifacts.each do |artifact|
+      path = File.join(ENV.fetch("SCEN_ARTIFACTS_DIR"), artifact.fetch(:path))
+      expect(File.file?(path)).to be(true), "missing artifact file #{path}"
+    end
 
     calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
     capture_calls = calls.select { |call| call.include?("capture-pane") }
     expect(capture_calls.any? { |call| call.include?("-e") }).to be(true)
     expect(capture_calls.any? { |call| call.include?("-a") }).to be(true)
+  end
+
+  it "starts and stops opt-in raw PTY output capture" do
+    session = described_class.new(name: "raw-capture", capture_output: true)
+    session.start(["ruby", "-e", "sleep"])
+
+    expect(session.capture_output?).to be(true)
+    expect(session.output_capture_path).to end_with("pty-output.bin")
+    expect(File.file?(session.output_capture_path)).to be(true)
+
+    session.stop
+
+    calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
+    pipe_calls = calls.select { |call| call.include?("pipe-pane") }
+    start_call = pipe_calls.find { |call| call.include?("-O") }
+    stop_call = pipe_calls.find { |call| !call.include?("-O") }
+    expect(start_call).not_to be_nil
+    expect(start_call.last).to include("pty_recorder.rb")
+    expect(stop_call).not_to be_nil
+  end
+
+  it "enables raw output capture from SCEN_CAPTURE_PTY" do
+    ENV["SCEN_CAPTURE_PTY"] = "1"
+    session = described_class.new(name: "env-capture")
+    session.start(["ruby", "-e", "sleep"])
+
+    expect(session.capture_output?).to be(true)
+    expect(session.output_capture_path).not_to be_nil
+    session.stop
+  end
+
+  it "records only allowlisted terminal and shell environment values" do
+    session = described_class.new(
+      name: "environment",
+      env: { "HOME" => "/tmp/scen-home", "ZDOTDIR" => "/tmp/scen-zsh", "API_TOKEN" => "secret" }
+    )
+    environment = session.diagnostic_environment
+
+    expect(environment["HOME"]).to eq("/tmp/scen-home")
+    expect(environment["ZDOTDIR"]).to eq("/tmp/scen-zsh")
+    expect(environment).not_to have_key("API_TOKEN")
   end
 
   it "rejects invalid terminal dimensions" do

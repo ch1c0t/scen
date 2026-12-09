@@ -123,17 +123,19 @@ also records later steps as skipped, so the report explains where execution
 stopped. Failed terminal expectations include structured expected/actual data,
 timeout classification, process state, exception causes, and artifact links.
 The artifacts include compact and unmodified screen captures, ANSI-preserving
-captures, the alternate screen, scrollback, Tmux pane metadata, and a process
-tree. Process snapshots include command names and process state, not full argv
-or environment values.
+captures, the alternate buffer, scrollback, Tmux pane metadata, process details,
+TTY settings, and (when enabled) raw pane output. Process snapshots include
+command names and process state, but not full argv or arbitrary environment
+values.
 
 The JSON scenario records and event stream also include a TUI activity timeline:
-session starts, key presses, text lengths, resizes, and expectation outcomes.
-Typed text is never recorded by default.
+session starts, key presses, text lengths, resizes, content-free PTY output byte
+counts, alternate-screen transitions, and expectation outcomes. Neither typed
+text nor terminal output text is written to the activity timeline.
 
 ## TUI API
 
-    terminal = tui(name: "my-app", columns: 100, rows: 32)
+    terminal = tui(name: "my-app", columns: 100, rows: 32, capture_output: true)
     terminal.start(["./bin/my-app", "--interactive"], cwd: Dir.pwd,
                    env: {"APP_ENV" => "test"})
 
@@ -148,6 +150,12 @@ Typed text is never recorded by default.
     terminal.alive?
     terminal.wait_for_exit(timeout: 5)
     terminal.stop
+
+Use `SCEN_CAPTURE_PTY=1 bundle exec scen` to enable raw output capture
+for every session. Capture is opt-in because pane output may contain secrets.
+Scenario code can preserve temporary diagnostics with `attach_file(path, name:)`
+or `attach_text(content, name:)`; files are copied immediately into the report
+and linked from the failure activity. Attachments are limited to 5 MiB by default.
 
 Use argv arrays with start (recommended) to avoid shell quoting. Intentional
 shell command strings are also accepted. Screen expectations include the

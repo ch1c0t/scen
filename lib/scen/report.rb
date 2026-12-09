@@ -274,7 +274,7 @@ module Scen
               lines << "- Artifact: [#{description}](#{artifact_path})"
             end
           end
-          append_activity(lines, scenario) unless scenario.activity.empty?
+          append_activity(lines, scenario, artifact_root: relative_path(result.artifacts_dir)) unless scenario.activity.empty?
           lines << "- Full log: [#{relative_path(result.log_path)}](#{relative_path(result.log_path)})"
           lines << ""
         end
@@ -322,7 +322,7 @@ module Scen
       ["#{fence}text", value.to_s, fence]
     end
 
-    def append_activity(lines, scenario)
+    def append_activity(lines, scenario, artifact_root: nil)
       lines << ""
       lines << "**TUI activity:**"
       started = begin
@@ -352,10 +352,29 @@ module Scen
           "expectation passed in #{format("%.3f", event.fetch("duration_ms", 0).to_f / 1000)}s"
         when "expectation_failed"
           "expectation timed out after #{format("%.2f", event.fetch("timeout_ms", 0).to_f / 1000)}s"
+        when "pty_capture_started"
+          "started raw PTY output capture in #{event["session"] || "terminal"}"
+        when "pty_capture_stopped"
+          "stopped raw PTY output capture"
+        when "pty_capture_failed"
+          "raw PTY output capture unavailable: #{event["message"]}"
+        when "pty_output_activity"
+          transitions = []
+          transitions << "+#{event["alternate_screen_enters"]} alternate-screen enter" if event["alternate_screen_enters"].to_i.positive?
+          transitions << "-#{event["alternate_screen_leaves"]} alternate-screen leave" if event["alternate_screen_leaves"].to_i.positive?
+          suffix = transitions.empty? ? "" : "; #{transitions.join(", ")}"
+          "received #{event["bytes"]} PTY output bytes (#{event["total_bytes"]} total#{suffix})"
+        when "artifact_attached"
+          "attached #{event["artifact_name"]} (#{event["bytes"]} bytes)"
         else
           event["event"].to_s
         end
-        lines << "- #{timestamp}: #{markdown_cell(detail)}"
+        if event["event"] == "artifact_attached" && artifact_root && event["artifact_path"]
+          path = File.join(artifact_root, event["artifact_path"])
+          lines << "- #{timestamp}: #{markdown_cell(detail)} — [artifact](#{path})"
+        else
+          lines << "- #{timestamp}: #{markdown_cell(detail)}"
+        end
       end
     end
 

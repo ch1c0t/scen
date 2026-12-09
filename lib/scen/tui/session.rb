@@ -1,13 +1,20 @@
 # frozen_string_literal: true
 
 require "timeout"
+require "shellwords"
+require "rbconfig"
 
 module Scen
   module TUI
     class Session
+      DIAGNOSTIC_ENVIRONMENT_KEYS = %w[
+        TERM SHELL ZDOTDIR TERM_PROGRAM COLORTERM LANG LC_ALL LC_CTYPE
+        HOME XDG_CONFIG_HOME
+      ].freeze
+
       attr_reader :name, :columns, :rows
 
-      def initialize(name: nil, columns: 100, rows: 32, cwd: Dir.pwd, env: {}, keep: Scen.keep?)
+      def initialize(name: nil, columns: 100, rows: 32, cwd: Dir.pwd, env: {}, keep: Scen.keep?, capture_output: nil)
         raise ConfigurationError, "Terminal columns and rows must be positive" unless columns.to_i.positive? && rows.to_i.positive?
 
         @name = (name || "scen-#{Process.pid}-#{SecureRandom.hex(3)}").gsub(/[^A-Za-z0-9_-]/, "-")
@@ -21,6 +28,10 @@ module Scen
         @command_type = nil
         @argument_count = 0
         @keep = keep
+        @capture_output = capture_output.nil? ? ENV["SCEN_CAPTURE_PTY"] == "1" : !!capture_output
+        @output_capture_path = nil
+        @output_capture_error = nil
+        @output_capture_active = false
         @started = false
         @stopped = false
         TUI.server
@@ -47,6 +58,7 @@ module Scen
           cwd: @cwd,
           env: @env
         )
+        start_output_capture if @capture_output
         emit_interaction(
           "tui_started", executable: @command, command_type: @command_type,
           argument_count: @argument_count, cwd: @cwd, columns: columns, rows: rows,
@@ -86,8 +98,9 @@ module Scen
         self
       end
 
-      # Capture the normal or alternate screen. ANSI mode asks tmux to preserve
-      # terminal attributes as escape sequences; history includes scrollback.
+      # Capture the currently displayed screen by default. With alternate: true,
+      # ask tmux for the separate alternate buffer; this is not necessarily the
+      # buffer currently displayed. ANSI mode preserves terminal attributes.
       def screen(history: false, ansi: false, alternate: false)
         ensure_started!
         arguments = ["capture-pane", "-p", "-J"]
@@ -101,11 +114,11 @@ module Scen
         TUI.server_client.run(*arguments)
       end
 
-      # Return whichever tmux screen the application is currently displaying.
-      # Full-screen terminal applications commonly switch to the alternate screen.
+      # Tmux's default capture-pane target is the buffer currently displayed.
+      # The -a flag selects the separate alternate buffer, which may be the
+      # saved, inactive buffer while the application is using the other screen.
       def visible_screen(ansi: false)
-        alternate = pane_metadata["alternate_screen_active"] == true
-        screen(ansi: ansi, alternate: alternate)
+        screen(ansi: ansi)
       end
 
       def visible?(text)
@@ -188,11 +201,64 @@ module Scen
       def stop
         return if @stopped
 
+        finish_output_capture if @output_capture_active
         TUI.server.remove_session(name, keep: @keep || Scen.keep?) if @started
         @stopped = true
       end
 
+      def capture_output?
+        @capture_output
+      end
+
+      # Record only variables that affect terminal and shell startup.
+      # Arbitrary application environment values are intentionally excluded.
+      def diagnostic_environment
+        DIAGNOSTIC_ENVIRONMENT_KEYS.each_with_object({}) do |key, values|
+          value = @env.fetch(key, ENV[key])
+          values[key] = value unless value.nil? || value.empty?
+        end
+      end
+
+      attr_reader :output_capture_path, :output_capture_error
+
       private
+
+      def start_output_capture
+        path = Artifacts.pty_output_path(name)
+        raise ConfigurationError, "PTY output capture requires SCEN_ARTIFACTS_DIR" unless path
+
+        @output_capture_path = path
+        command = Shellwords.join([
+          RbConfig.ruby,
+          File.expand_path("pty_recorder.rb", __dir__),
+          path,
+          ENV["SCEN_EVENT_FILE"].to_s,
+          ENV["SCEN_RUN_ID"].to_s,
+          ENV["SCEN_FILE"].to_s,
+          ENV["SCEN_CURRENT_SCENARIO_ID"].to_s,
+          name
+        ])
+        TUI.server_client.run("pipe-pane", "-o", "-O", "-t", target, command)
+        @output_capture_active = true
+        relative_path = path.delete_prefix("#{ENV.fetch("SCEN_ARTIFACTS_DIR")}/")
+        emit_interaction("pty_capture_started", artifact_path: relative_path)
+      rescue StandardError => error
+        @output_capture_error = "#{error.class}: #{error.message}"
+        emit_interaction("pty_capture_failed", message: @output_capture_error)
+        warn "scen: could not start PTY output capture for #{name}: #{@output_capture_error}"
+      end
+
+      def finish_output_capture
+        return unless @output_capture_active
+
+        TUI.server_client.run("pipe-pane", "-t", target)
+        @output_capture_active = false
+        relative_path = @output_capture_path.delete_prefix("#{ENV.fetch("SCEN_ARTIFACTS_DIR")}/")
+        emit_interaction("pty_capture_stopped", artifact_path: relative_path)
+      rescue StandardError => error
+        @output_capture_error ||= "#{error.class}: #{error.message}"
+        warn "scen: could not stop PTY output capture for #{name}: #{error.class}: #{error.message}"
+      end
 
       def expect_terminal_condition(type, texts, timeout:, interval:)
         raise ArgumentError, "Pass at least one expected string" if texts.empty?
@@ -226,6 +292,7 @@ module Scen
       end
 
       def expectation_error(message, expected:, actual:, expectation_type:, timeout:)
+        finish_output_capture if @output_capture_active
         scrollback = screen(history: true) rescue nil
         process_alive = alive? rescue nil
         pane = pane_metadata
