@@ -110,6 +110,10 @@ RSpec.describe Scen::Runner do
 
           scenario "fails with useful step information" do
             step "the failing action" do
+              Scen::Events.emit(
+                "key_pressed", scenario_id: ENV.fetch("SCEN_CURRENT_SCENARIO_ID"),
+                session: "test-terminal", keys: ["C-Space"]
+              )
               raise "sentinel failure"
             end
 
@@ -139,10 +143,12 @@ RSpec.describe Scen::Runner do
       expect(report_json.fetch("schema_version")).to eq(1)
       expect(report_json.dig("summary", "scenarios", "failed")).to eq(1)
       expect(report_json.dig("files", 0, "scenarios", 1, "steps", 1, "status")).to eq("skipped")
+      expect(report_json.dig("files", 0, "scenarios", 1, "activity", 0, "keys")).to eq(["C-Space"])
 
       markdown = File.read(File.join(runner.report.directory, "report.md"))
       expect(markdown).to include("works", "fails with useful step information",
-                                  "the action that must not run", "sentinel failure")
+                                  "the action that must not run", "sentinel failure",
+                                  "TUI activity", "pressed C-Space in test-terminal")
 
       junit = File.read(File.join(runner.report.directory, "junit.xml"))
       expect(junit).to include('tests="2"', 'failures="1"', "sentinel failure")
