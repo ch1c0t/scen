@@ -114,7 +114,11 @@ RSpec.describe Scen::Runner do
                 "key_pressed", scenario_id: ENV.fetch("SCEN_CURRENT_SCENARIO_ID"),
                 session: "test-terminal", keys: ["C-Space"]
               )
-              raise "sentinel failure"
+              raise Scen::TUI::ExpectationError.new(
+                "sentinel failure", expected: ["READY"], actual: "Loading screen",
+                session_name: "test-terminal", timeout: 2.0, process_alive: true,
+                pane: { "pid" => 42 }
+              )
             end
 
             step "the action that must not run" do
@@ -144,14 +148,19 @@ RSpec.describe Scen::Runner do
       expect(report_json.dig("summary", "scenarios", "failed")).to eq(1)
       expect(report_json.dig("files", 0, "scenarios", 1, "steps", 1, "status")).to eq("skipped")
       expect(report_json.dig("files", 0, "scenarios", 1, "activity", 0, "keys")).to eq(["C-Space"])
+      expect(report_json.dig("files", 0, "scenarios", 1, "steps", 0, "error", "failure_kind"))
+        .to eq("expectation_timeout")
+      expect(report_json.dig("files", 0, "scenarios", 1, "steps", 0, "error", "expectation", "actual"))
+        .to eq("Loading screen")
 
       markdown = File.read(File.join(runner.report.directory, "report.md"))
       expect(markdown).to include("works", "fails with useful step information",
                                   "the action that must not run", "sentinel failure",
-                                  "TUI activity", "pressed C-Space in test-terminal")
+                                  "TUI activity", "pressed C-Space in test-terminal",
+                                  "Terminal expectation", "READY", "Loading screen")
 
       junit = File.read(File.join(runner.report.directory, "junit.xml"))
-      expect(junit).to include('tests="2"', 'failures="1"', "sentinel failure")
+      expect(junit).to include('tests="2"', 'failures="1"', "sentinel failure", "READY", "Loading screen")
 
       events = File.readlines(File.join(runner.report.directory, "events.jsonl"))
                     .map { |line| JSON.parse(line) }
