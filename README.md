@@ -107,9 +107,21 @@ sessions. Headless runs continue to use a private server for isolation.
 The application owns the terminal screen; scenario progress appears in the
 status line. The test process streams output when not in show mode.
 
-Each scenario file runs in its own Ruby process. A run creates .scen/runs/
-with per-scenario logs and a Markdown report listing every discovered
-scenario, its outcome, duration, exit status, and log location.
+Each scenario file runs in its own Ruby process, while individual RSpec
+examples are reported as scenarios. A run creates .scen/runs/<run-id>/ with:
+
+- report.md: human-readable file, scenario, step, and failure summaries.
+- report.json: versioned structured results with per-scenario and per-step data.
+- junit.xml: one JUnit testcase per scenario (plus file-level infrastructure errors).
+- events.jsonl: timestamped JSON Lines lifecycle events.
+- logs/: combined stdout/stderr log for each scenario file.
+- artifacts/: terminal screen, raw screen, scrollback, and metadata captured when
+  a TUI expectation fails.
+
+The report distinguishes scenario files from scenarios and steps. A failed step
+also records later steps as skipped, so the report explains where execution
+stopped. Terminal artifacts are captured before Tmux cleanup; command arguments
+and environment values are not copied into artifact metadata.
 
 ## TUI API
 

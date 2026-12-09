@@ -3,51 +3,79 @@
 ## Process model
 
 scen is the parent runner. It discovers *.scen.rb files and starts one Ruby
-RSpec process for each file. Scenario steps inside one scenario block run in a
-single RSpec example instance, so instance variables, memoized let values,
-expectations, and terminal handles remain available between steps. A failed
-step raises into RSpec and stops the remaining steps.
+RSpec process per file. Each process emits structured lifecycle events to a
+per-file JSONL side channel; stdout and stderr remain a human-readable log.
+The parent runner aggregates those events into file, scenario, and step
+results.
+
+A scenario is one RSpec example created by the scenario DSL. Its ordered step
+blocks run inside the same example instance, so instance variables, memoized
+let values, expectations, and terminal handles remain available between steps.
+A failed step fails the scenario, records later declared steps as skipped, and
+prevents those blocks from running.
 
     CLI (bin/scen)
-      -> Scen::CLI.start
-        -> Scen::Runner.run
-          -> Runner.discover
-          -> Runner.run_one
-            -> Runner.execute
-              -> isolated Ruby / RSpec process
-                -> Scen::RSpec::DSL.scenario
-                  -> Scen::RSpec::Executor.run
-                    -> ordered step blocks (same RSpec example)
-                      -> Scen::RSpec::Helpers.tui
-                        -> Scen::TUI::Session
-                          -> Scen::TUI::Server
-                            -> private Tmux server and PTY
-              -> Scen::Result
-                -> Scen::Report
+      -> Scen::Runner.run
+        -> Runner.discover
+        -> Runner.run_one
+          -> Runner.execute
+            -> isolated Ruby / RSpec process
+              -> Scen::RSpec::DSL.scenario
+                -> Scen::RSpec::Executor.run
+                  -> StepStarted / StepPassed / StepFailed events
+              -> Scen::Formatters::Live
+                -> ScenarioStarted / ScenarioPassed / ScenarioFailed events
+          -> EventCollector
+            -> FileResult
+              -> ScenarioResult
+                -> StepResult
+        -> Scen::Report
+          -> report.md
+          -> report.json
+          -> junit.xml
+          -> events.jsonl
+
+## Structured event contract
+
+The child process writes one JSON object per line to SCEN_EVENT_FILE. Each
+record includes schema_version, run_id, event, timestamp, and the source file.
+Scenario and step events include stable IDs within the source file, source
+locations, status-specific data, and durations in integer milliseconds.
+
+The event stream is separate from stdout/stderr so application output cannot
+corrupt machine-readable records. The parent tolerates a missing or partially
+written event stream: file-level failures are still represented, and unfinished
+scenario/step records are classified as timed out or interrupted.
+
+## Report outputs
+
+- report.md is a navigable summary with separate file, scenario, and step counts
+  and detailed failure messages.
+- report.json is the versioned structured result contract, including source
+  locations, duration_ms values, exception details, logs, and artifact paths.
+- junit.xml contains one testcase per scenario, plus a synthetic testcase when
+  a file fails before it can report any scenarios.
+- events.jsonl is the chronological lifecycle stream.
+- artifacts/ stores terminal snapshots captured before cleanup on expectation
+  failures; metadata omits command arguments and environment values.
+
+The parent runner owns aggregation and output generation. Formatters emit
+events but do not calculate run-level statistics or generate report files.
 
 ## Key method dependencies
 
 | Method | Direct dependencies | Responsibility |
 |---|---|---|
-| CLI.start | CLI#start | Command-line entrypoint |
-| CLI#start | OptionParser, Runner | Parse options and select scenario paths |
-| Runner#run | Runner#discover, Runner#run_one, Report | Execute scenarios and summarize results |
-| Runner#discover | Dir.glob, File | Find **/*.scen.rb recursively |
-| Runner#run_one | Runner#execute, Result | Time and classify one scenario file |
-| Runner#execute | Process.spawn, IO.pipe, Report | Launch isolated RSpec process, stream logs, enforce timeout |
-| Runner#child_command | RbConfig | Build the child Ruby/RSpec invocation |
-| ScenarioDefinition#step | ScenarioDefinition::Step | Collect step blocks in declaration order |
-| RSpec::DSL#scenario | ScenarioDefinition, RSpec it | Register one example for the complete scenario |
-| Executor#run | Example#instance_exec, Scen.step_delay, TUI.cleanup | Run steps in the same example context |
-| Executor#emit | stdout, TUI.display_step | Report progress and update Tmux status |
-| Helpers#tui | TUI::Session.new | Memoize terminal handles on the example |
-| Session#start | Server#create_session | Launch a foreign-language TUI inside a PTY |
-| Session#type / #press | Client#run | Send literal text or named keys |
-| Session#screen | Client#run (capture-pane) | Capture screen or scrollback |
-| Session#expect_visible | Session#wait_until, Session#screen | Poll screen content and report failure context |
-| Session#resize | Client#run (resize-window) | Change terminal dimensions |
-| Session#stop | Server#remove_session | Apply scenario cleanup policy |
-| Report#add | Report#write | Persist report after each completed scenario |
+| Runner#run | Runner#discover, Runner#run_one, Report | Execute files and summarize results |
+| Runner#run_one | Runner#execute, EventCollector, Result | Turn one child process and its events into a file result |
+| Runner#execute | Process.spawn, IO.pipe, Report | Launch child, capture logs, pass event/artifact paths, enforce timeout |
+| RSpec::DSL#scenario | ScenarioDefinition, RSpec it | Register one scenario example and source identity |
+| Executor#run | Example#instance_exec, Events, Scen.step_delay, TUI.cleanup | Execute ordered steps and emit step events |
+| Formatters::Live | RSpec notifications, Events | Emit scenario lifecycle and exception events |
+| EventCollector | JSONL event stream | Reconstruct individual scenario and step results |
+| TUI::Session#expect_visible | Session#wait_until, Artifacts | Capture terminal evidence before raising an expectation error |
+| Report#add | EventCollector, Report#write | Aggregate a completed file and persist partial reports |
+| Report#write | Markdown, JSON, JUnit, JSONL renderers | Render all views from the same structured result data |
 
 ## Isolation and cleanup
 
@@ -55,15 +83,15 @@ step raises into RSpec and stops the remaining steps.
 - All steps in one scenario run in one RSpec example; they are not separate
   examples or processes.
 - The TUI driver uses a unique Tmux socket, leaving the developer's regular
-  Tmux server and configuration untouched.
+  Tmux server and configuration untouched during headless runs.
 - Tmux sessions are removed after each scenario by default. --keep leaves
-  them available and prints the socket and attach command.
-- The parent runner captures stdout/stderr in per-scenario logs and terminates
-  the isolated process group after timeout.
+  them available for debugging.
+- The parent captures child stdout/stderr and terminates the isolated process
+  group after timeout. Completed child events remain available in the report.
 
 ## Interactive display
 
 scen --show requires a real terminal. When a scenario creates a TUI session,
-the runner attaches a Tmux client to the private server. The application is
-visible while the scenario controls it through Tmux. Step changes appear in
-the status line. --step-delay makes the sequence easier to follow.
+the runner attaches a Tmux client to the visible run session. The application
+owns the terminal screen; scenario progress appears in the status line.
+--step-delay makes the sequence easier to follow.

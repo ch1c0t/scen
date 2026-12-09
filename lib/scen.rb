@@ -2,6 +2,8 @@
 
 require_relative "scen/version"
 require_relative "scen/errors"
+require_relative "scen/events"
+require_relative "scen/artifacts"
 require_relative "scen/tui"
 
 module Scen

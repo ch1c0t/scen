@@ -17,6 +17,7 @@ module Scen
         @rows = rows.to_i
         @cwd = File.expand_path(cwd)
         @env = env.transform_keys(&:to_s).transform_values(&:to_s)
+        @command = nil
         @keep = keep
         @started = false
         @stopped = false
@@ -30,14 +31,17 @@ module Scen
           raise ConfigurationError, "Pass command arguments in the argv Array, not through args:" unless command.is_a?(Array)
           command = command + args
         end
+        @command = command.is_a?(Array) ? command.first.to_s : command.to_s.split(/\s+/, 2).first
+        @cwd = File.expand_path(cwd)
+        @env = @env.merge(env.transform_keys(&:to_s).transform_values(&:to_s))
         @started = true
         TUI.server.create_session(
           name: name,
           command: command,
           columns: columns,
           rows: rows,
-          cwd: File.expand_path(cwd),
-          env: @env.merge(env.transform_keys(&:to_s).transform_values(&:to_s))
+          cwd: @cwd,
+          env: @env
         )
         self
       rescue StandardError
@@ -90,7 +94,10 @@ module Scen
       rescue Timeout::Error
         current = screen rescue "<screen unavailable>"
         missing = texts.reject { |text| current.include?(text.to_s) }
-        raise ExpectationError, "Expected terminal #{name} to show #{missing.map(&:inspect).join(', ')}.\nCurrent screen:\n#{current}"
+        raise expectation_error(
+          "Expected terminal #{name} to show #{missing.map(&:inspect).join(", ")}.",
+          expected: texts, actual: current, timeout: timeout
+        )
       end
 
       def expect_not_visible(*texts, timeout: 5, interval: 0.1)
@@ -101,7 +108,10 @@ module Scen
       rescue Timeout::Error
         current = screen rescue "<screen unavailable>"
         present = texts.select { |text| current.include?(text.to_s) }
-        raise ExpectationError, "Expected terminal #{name} not to show #{present.map(&:inspect).join(', ')}.\nCurrent screen:\n#{current}"
+        raise expectation_error(
+          "Expected terminal #{name} not to show #{present.map(&:inspect).join(", ")}.",
+          expected: texts, actual: current, timeout: timeout
+        )
       end
 
       def wait_until(timeout: 5, interval: 0.1, message: "condition was not met")
@@ -149,6 +159,24 @@ module Scen
       end
 
       private
+
+      def expectation_error(message, expected:, actual:, timeout:)
+        scrollback = screen(history: true) rescue nil
+        artifacts = Artifacts.capture_terminal(
+          session: self, screen: actual, scrollback: scrollback,
+          expected: expected, timeout: timeout, cwd: @cwd,
+          command: @command, environment_keys: @env.keys
+        )
+        details = if artifacts.empty?
+          "\nCurrent screen:\n#{actual}"
+        else
+          "\nTerminal artifacts: #{artifacts.map { |artifact| artifact[:path] }.join(", ")}"
+        end
+        ExpectationError.new(
+          "#{message}#{details}", expected: expected, session_name: name,
+          timeout: timeout, artifacts: artifacts
+        )
+      end
 
       def target
         TUI.server.pane_target(name)
