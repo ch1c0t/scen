@@ -289,7 +289,7 @@ module Scen
       lines << "**Terminal expectation:** #{markdown_cell(type)}#{timeout ? " (#{format("%.2f", timeout.to_f / 1000)}s)" : ""}"
       lines << ""
       lines << "**Expected:**"
-      lines.concat(fenced_block(Array(expected).join("\\n")))
+      lines.concat(fenced_block(Array(expected).join("\n")))
       lines << ""
       lines << "**Actual screen:**"
       actual_text = actual.to_s.empty? || actual.to_s.strip.empty? ? "<empty>" : actual.to_s
@@ -414,7 +414,7 @@ module Scen
       end
       artifacts = error["artifacts"] || error[:artifacts] || []
       details << "Artifacts: #{artifacts.map { |artifact| artifact["path"] || artifact[:path] }.join(", ")}" unless artifacts.empty?
-      details.join("\\n")
+      details.join("\n")
     end
 
     def xml(value)
