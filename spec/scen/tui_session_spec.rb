@@ -7,6 +7,7 @@ RSpec.describe Scen::TUI::Session do
     previous_dead = ENV["SCEN_FAKE_PANE_DEAD"]
     previous_artifacts = ENV["SCEN_ARTIFACTS_DIR"]
     previous_alternate = ENV["SCEN_FAKE_ALTERNATE_ON"]
+    previous_capture = ENV["SCEN_CAPTURE_PTY"]
     ENV["SCEN_TMUX"] = File.expand_path("../fixtures/fake_tmux", __dir__)
     begin
       Dir.mktmpdir("scen-tmux") do |directory|
@@ -21,6 +22,7 @@ RSpec.describe Scen::TUI::Session do
       ENV["SCEN_FAKE_PANE_DEAD"] = previous_dead
       ENV["SCEN_ARTIFACTS_DIR"] = previous_artifacts
       ENV["SCEN_FAKE_ALTERNATE_ON"] = previous_alternate
+      ENV["SCEN_CAPTURE_PTY"] = previous_capture
     end
   end
 
@@ -87,6 +89,30 @@ RSpec.describe Scen::TUI::Session do
     capture_calls = calls.select { |call| call.include?("capture-pane") }
     expect(capture_calls.any? { |call| call.include?("-e") }).to be(true)
     expect(capture_calls.any? { |call| call.include?("-a") }).to be(true)
+  end
+
+  it "starts and stops opt-in raw PTY output capture" do
+    session = described_class.new(name: "raw-capture", capture_output: true)
+    session.start(["ruby", "-e", "sleep"])
+
+    expect(session.capture_output?).to be(true)
+    expect(session.output_capture_path).to end_with("pty-output.bin")
+    expect(File.file?(session.output_capture_path)).to be(true)
+
+    session.stop
+
+    calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
+    expect(calls.any? { |call| call.include?("pipe-pane") && call.include?("-O") }).to be(true)
+    expect(calls.any? { |call| call.include?("pipe-pane") && call.none? { |arg| arg.start_with?("cat >>") } }).to be(true)
+  end
+
+  it "enables raw output capture from SCEN_CAPTURE_PTY" do
+    ENV["SCEN_CAPTURE_PTY"] = "1"
+    session = described_class.new(name: "env-capture")
+    session.start(["ruby", "-e", "sleep"])
+
+    expect(session.capture_output?).to be(true)
+    expect(session.output_capture_path).not_to be_nil
   end
 
   it "rejects invalid terminal dimensions" do

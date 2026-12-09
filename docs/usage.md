@@ -31,7 +31,11 @@ Tmux socket and an attach command.
 start accepts argv arrays (recommended) or shell command strings. Use cwd:
 and env: to control the child process. Each TUI session runs in a dedicated
 Tmux session. screen captures the visible screen, and screen(history: true)
-also includes scrollback.
+also includes scrollback. Raw pane output can be recorded with `tui(capture_output: true)`
+or by setting `SCEN_CAPTURE_PTY=1` for the run. This uses tmux `pipe-pane` and
+stores the byte stream as `pty-output.bin` on a failed terminal expectation; the
+UTF-8-scrubbed companion is `pty-output.txt`. Capture is opt-in because terminal
+output may contain credentials or other sensitive data.
 
 ## Synchronization
 

@@ -133,7 +133,7 @@ Typed text is never recorded by default.
 
 ## TUI API
 
-    terminal = tui(name: "my-app", columns: 100, rows: 32)
+    terminal = tui(name: "my-app", columns: 100, rows: 32, capture_output: true)
     terminal.start(["./bin/my-app", "--interactive"], cwd: Dir.pwd,
                    env: {"APP_ENV" => "test"})
 

@@ -43,6 +43,14 @@ module Scen
       end
 
       alias terminal tui
+
+      def attach_file(path, **options)
+        Artifacts.attach_file(path, **options)
+      end
+
+      def attach_text(content, **options)
+        Artifacts.attach_text(content, **options)
+      end
     end
   end
 end

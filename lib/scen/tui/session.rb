@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
 require "timeout"
+require "shellwords"
 
 module Scen
   module TUI
     class Session
       attr_reader :name, :columns, :rows
 
-      def initialize(name: nil, columns: 100, rows: 32, cwd: Dir.pwd, env: {}, keep: Scen.keep?)
+      def initialize(name: nil, columns: 100, rows: 32, cwd: Dir.pwd, env: {}, keep: Scen.keep?, capture_output: nil)
         raise ConfigurationError, "Terminal columns and rows must be positive" unless columns.to_i.positive? && rows.to_i.positive?
 
         @name = (name || "scen-#{Process.pid}-#{SecureRandom.hex(3)}").gsub(/[^A-Za-z0-9_-]/, "-")
@@ -21,6 +22,10 @@ module Scen
         @command_type = nil
         @argument_count = 0
         @keep = keep
+        @capture_output = capture_output.nil? ? ENV["SCEN_CAPTURE_PTY"] == "1" : !!capture_output
+        @output_capture_path = nil
+        @output_capture_error = nil
+        @output_capture_active = false
         @started = false
         @stopped = false
         TUI.server
@@ -47,6 +52,7 @@ module Scen
           cwd: @cwd,
           env: @env
         )
+        start_output_capture if @capture_output
         emit_interaction(
           "tui_started", executable: @command, command_type: @command_type,
           argument_count: @argument_count, cwd: @cwd, columns: columns, rows: rows,
@@ -188,11 +194,45 @@ module Scen
       def stop
         return if @stopped
 
+        finish_output_capture if @output_capture_active
         TUI.server.remove_session(name, keep: @keep || Scen.keep?) if @started
         @stopped = true
       end
 
+      def capture_output?
+        @capture_output
+      end
+
+      attr_reader :output_capture_path, :output_capture_error
+
       private
+
+      def start_output_capture
+        path = Artifacts.pty_output_path(name)
+        raise ConfigurationError, "PTY output capture requires SCEN_ARTIFACTS_DIR" unless path
+
+        @output_capture_path = path
+        command = "cat >> #{Shellwords.escape(path)}"
+        TUI.server_client.run("pipe-pane", "-o", "-O", "-t", target, command)
+        @output_capture_active = true
+        relative_path = path.delete_prefix("#{ENV.fetch("SCEN_ARTIFACTS_DIR")}/")
+        emit_interaction("pty_capture_started", artifact_path: relative_path)
+      rescue StandardError => error
+        @output_capture_error = "#{error.class}: #{error.message}"
+        emit_interaction("pty_capture_failed", message: @output_capture_error)
+        warn "scen: could not start PTY output capture for #{name}: #{@output_capture_error}"
+      end
+
+      def finish_output_capture
+        return unless @output_capture_active
+
+        TUI.server_client.run("pipe-pane", "-t", target)
+        @output_capture_active = false
+        emit_interaction("pty_capture_stopped", artifact_path: @output_capture_path)
+      rescue StandardError => error
+        @output_capture_error ||= "#{error.class}: #{error.message}"
+        warn "scen: could not stop PTY output capture for #{name}: #{error.class}: #{error.message}"
+      end
 
       def expect_terminal_condition(type, texts, timeout:, interval:)
         raise ArgumentError, "Pass at least one expected string" if texts.empty?
@@ -226,6 +266,7 @@ module Scen
       end
 
       def expectation_error(message, expected:, actual:, expectation_type:, timeout:)
+        finish_output_capture if @output_capture_active
         scrollback = screen(history: true) rescue nil
         process_alive = alive? rescue nil
         pane = pane_metadata
