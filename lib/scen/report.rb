@@ -136,10 +136,30 @@ module Scen
         },
         summary: summary,
         files: results.map do |result|
-          result.to_h(directory: directory).merge(path: display_path(result.path))
+          document = result.to_h(directory: directory).merge(path: display_path(result.path))
+          document[:scenarios] = result.scenarios.map { |scenario| scenario_report_hash(scenario) }
+          document
         end,
         artifacts: artifact_files
       }
+    end
+
+    def scenario_report_hash(scenario)
+      document = scenario.to_h
+      document[:source_location] = normalized_source_location(document[:source_location])
+      document[:steps] = document[:steps].map do |step|
+        step.merge(source_location: normalized_source_location(step[:source_location]))
+      end
+      document
+    end
+
+    def normalized_source_location(location)
+      return location unless location.is_a?(Hash)
+
+      path = location["path"] || location[:path]
+      return location unless path
+
+      location.merge("path" => display_path(path))
     end
 
     def artifact_files
