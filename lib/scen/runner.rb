@@ -133,7 +133,13 @@ module Scen
       )
     end
 
-    def execute(path, log_path, events_path, artifacts_dir)
+    def execute(path, log_path, events_path = nil, artifacts_dir = nil)
+      events_path ||= "#{log_path}.events.jsonl"
+      artifacts_dir ||= "#{log_path}.artifacts"
+      FileUtils.mkdir_p(File.dirname(log_path))
+      FileUtils.mkdir_p(File.dirname(events_path))
+      FileUtils.mkdir_p(artifacts_dir)
+
       tmux_socket = show ? nil : "scen-#{Process.pid}-#{SecureRandom.hex(4)}"
       tmux_session = show ? "scen-#{Process.pid}-#{SecureRandom.hex(4)}" : nil
       original_pane = show && !ENV["TMUX"].to_s.empty? ? ENV["TMUX_PANE"] : nil

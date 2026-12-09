@@ -30,7 +30,7 @@ module Scen
         )
 
         it(description, **scenario_metadata) do
-          Executor.new(self).run(definition_builder.steps)
+          Executor.new(self, scenario_id: scenario_id).run(definition_builder.steps)
         end
       end
     end

@@ -3,13 +3,13 @@
 module Scen
   module RSpec
     class Executor
-      def initialize(example)
+      def initialize(example, scenario_id: nil)
         @example = example
+        @scenario_id = scenario_id
       end
 
       def run(steps)
-        metadata = @example.metadata
-        scenario_id = metadata[:scen_id] || @example.id
+        scenario_id = @scenario_id || "scenario"
         previous_scenario_id = ENV["SCEN_CURRENT_SCENARIO_ID"]
         ENV["SCEN_CURRENT_SCENARIO_ID"] = scenario_id.to_s
 
