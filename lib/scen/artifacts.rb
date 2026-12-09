@@ -24,7 +24,7 @@ module Scen
           "screen.txt" => compact_screen(screen),
           # Keep the original tmux capture without whitespace compaction.
           "screen.raw.txt" => screen,
-          "screen.ansi.txt" => safe_capture { session.screen(ansi: true) },
+          "screen.ansi.txt" => safe_capture { session.visible_screen(ansi: true) },
           "alternate-screen.txt" => safe_capture { session.screen(alternate: true) },
           "alternate-screen.ansi.txt" => safe_capture { session.screen(alternate: true, ansi: true) },
           "scrollback.txt" => scrollback,
