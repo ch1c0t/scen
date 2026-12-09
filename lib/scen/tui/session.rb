@@ -228,7 +228,8 @@ module Scen
 
         TUI.server_client.run("pipe-pane", "-t", target)
         @output_capture_active = false
-        emit_interaction("pty_capture_stopped", artifact_path: @output_capture_path)
+        relative_path = @output_capture_path.delete_prefix("#{ENV.fetch("SCEN_ARTIFACTS_DIR")}/")
+        emit_interaction("pty_capture_stopped", artifact_path: relative_path)
       rescue StandardError => error
         @output_capture_error ||= "#{error.class}: #{error.message}"
         warn "scen: could not stop PTY output capture for #{name}: #{error.class}: #{error.message}"

@@ -149,6 +149,12 @@ Typed text is never recorded by default.
     terminal.wait_for_exit(timeout: 5)
     terminal.stop
 
+Use `SCEN_CAPTURE_PTY=1 bundle exec scen` to enable raw output capture
+for every session. Capture is opt-in because pane output may contain secrets.
+Scenario code can preserve temporary diagnostics with `attach_file(path, name:)`
+or `attach_text(content, name:)`; files are copied immediately into the report
+and linked from the failure activity. Attachments are limited to 5 MiB by default.
+
 Use argv arrays with start (recommended) to avoid shell quoting. Intentional
 shell command strings are also accepted. Screen expectations include the
 captured screen in failure messages. Prefer polling expectations to fixed

@@ -44,7 +44,8 @@ RSpec.describe "Scen TUI integration with tmux" do
     end
   end
 
-  it "runs a real command in a PTY, captures output, sends input, and resizes" do    terminal = Scen::TUI::Session.new(name: "real-tmux-#{Process.pid}", columns: 88, rows: 26)
+  it "runs a real command in a PTY, captures output, sends input, and resizes" do
+    terminal = Scen::TUI::Session.new(name: "real-tmux-#{Process.pid}", columns: 88, rows: 26)
     terminal.start(["sh", "-c", "printf 'SCEN_TMUX_READY\\n'; IFS= read -r value; printf 'SCEN_TMUX_RECEIVED:%s\\n' \"$value\"; sleep 10"])
 
     terminal.expect_visible("SCEN_TMUX_READY", timeout: 5)

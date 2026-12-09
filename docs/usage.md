@@ -68,6 +68,16 @@ metadata.json before Tmux cleanup. Artifact metadata records the executable
 name and environment variable names, but not command arguments or environment
 values.
 
+Scenario code can preserve temporary diagnostic files before teardown:
+
+    attach_file(File.join(config_dir, "zshrc"), name: "zshrc.txt")
+    attach_text(stderr, name: "interms.stderr.txt")
+
+Attachments are copied immediately into the current scenario report and linked
+from the Markdown failure activity. File attachments are limited to 5 MiB by
+default (`max_bytes:` can change the limit). Attach only data that is safe to
+store in the report; redact secrets before attaching.
+
 
 ## Failure diagnostics and activity trace
 
@@ -88,9 +98,11 @@ The artifacts for a TUI expectation failure include:
   exit status, and alternate-screen state when tmux exposes them.
 - `processes.txt`: the pane process and descendants, showing command names and
   process state but not full command arguments.
+- `pty-output.bin` and `pty-output.txt`: raw pane output bytes and a UTF-8-scrubbed
+  view when raw capture is enabled.
 
 Each scenario's JSON result also contains an `activity` array. It records
-TUI starts, key presses, typed character counts, terminal resizes, and
-expectation start/pass/fail events. Typed text and environment values are not
+TUI starts, key presses, typed character counts, terminal resizes, raw output
+capture, attached artifacts, and expectation start/pass/fail events. Typed text and environment values are not
 recorded. The Markdown failure section shows this timeline for failed
 scenarios; the same structured events are available in `events.jsonl`.

@@ -22,7 +22,7 @@ module Scen
 
         FileUtils.mkdir_p(directory)
         path = File.join(directory, "pty-output.bin")
-        File.binwrite(path, "") unless File.file?(path)
+        File.binwrite(path, "")
         path
       end
 
