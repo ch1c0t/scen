@@ -63,3 +63,30 @@ captures screen.txt, screen.raw.txt, scrollback.txt (when available), and
 metadata.json before Tmux cleanup. Artifact metadata records the executable
 name and environment variable names, but not command arguments or environment
 values.
+
+
+## Failure diagnostics and activity trace
+
+A failed terminal expectation records the expectation type, expected strings,
+actual screen, timeout, session liveness, and available Tmux pane metadata in
+the structured error payload. Exception cause chains are preserved in JSON and
+shown in Markdown and JUnit failure details.
+
+The artifacts for a TUI expectation failure include:
+
+- `screen.txt`: whitespace-compacted visible screen.
+- `screen.raw.txt`: unmodified text returned by tmux for that screen.
+- `screen.ansi.txt`: screen capture with terminal attributes preserved.
+- `alternate-screen.txt` and `alternate-screen.ansi.txt`: alternate-screen
+  captures, useful for full-screen applications.
+- `scrollback.txt` and `scrollback.ansi.txt`: terminal history.
+- `pane.json`: pane PID, TTY, current command/path, dimensions, dead state,
+  exit status, and alternate-screen state when tmux exposes them.
+- `processes.txt`: the pane process and descendants, showing command names and
+  process state but not full command arguments.
+
+Each scenario's JSON result also contains an `activity` array. It records
+TUI starts, key presses, typed character counts, terminal resizes, and
+expectation start/pass/fail events. Typed text and environment values are not
+recorded. The Markdown failure section shows this timeline for failed
+scenarios; the same structured events are available in `events.jsonl`.

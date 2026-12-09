@@ -18,6 +18,8 @@ module Scen
         @cwd = File.expand_path(cwd)
         @env = env.transform_keys(&:to_s).transform_values(&:to_s)
         @command = nil
+        @command_type = nil
+        @argument_count = 0
         @keep = keep
         @started = false
         @stopped = false
@@ -31,6 +33,8 @@ module Scen
           raise ConfigurationError, "Pass command arguments in the argv Array, not through args:" unless command.is_a?(Array)
           command = command + args
         end
+        @command_type = command.is_a?(Array) ? "argv" : "shell"
+        @argument_count = command.is_a?(Array) ? [command.length - 1, 0].max : nil
         @command = command.is_a?(Array) ? command.first.to_s : command.to_s.split(/\s+/, 2).first
         @cwd = File.expand_path(cwd)
         @env = @env.merge(env.transform_keys(&:to_s).transform_values(&:to_s))
@@ -43,6 +47,11 @@ module Scen
           cwd: @cwd,
           env: @env
         )
+        emit_interaction(
+          "tui_started", executable: @command, command_type: @command_type,
+          argument_count: @argument_count, cwd: @cwd, columns: columns, rows: rows,
+          environment_keys: @env.keys.sort
+        )
         self
       rescue StandardError
         TUI.server.remove_session(name, keep: false) rescue nil
@@ -52,7 +61,9 @@ module Scen
 
       def type(text)
         ensure_started!
-        TUI.server_client.run("send-keys", "-t", target, "-l", "--", text.to_s)
+        value = text.to_s
+        TUI.server_client.run("send-keys", "-t", target, "-l", "--", value)
+        emit_interaction("text_typed", characters: value.length)
         self
       end
 
@@ -61,6 +72,7 @@ module Scen
         raise ArgumentError, "Pass at least one key" if keys.empty?
 
         TUI.server_client.run("send-keys", "-t", target, *keys)
+        emit_interaction("key_pressed", keys: keys.map(&:to_s))
         self
       end
 
@@ -74,44 +86,38 @@ module Scen
         self
       end
 
-      def screen(history: false)
+      # Capture the normal or alternate screen. ANSI mode asks tmux to preserve
+      # terminal attributes as escape sequences; history includes scrollback.
+      def screen(history: false, ansi: false, alternate: false)
         ensure_started!
         arguments = ["capture-pane", "-p", "-J"]
-        arguments.concat(["-S", "-"]) if history
+        arguments << "-e" if ansi
+        if alternate
+          arguments.concat(["-a", "-q"])
+        else
+          arguments.concat(["-S", "-"]) if history
+        end
         arguments.concat(["-t", target])
         TUI.server_client.run(*arguments)
       end
 
+      # Return whichever tmux screen the application is currently displaying.
+      # Full-screen terminal applications commonly switch to the alternate screen.
+      def visible_screen(ansi: false)
+        alternate = pane_metadata["alternate_screen_active"] == true
+        screen(ansi: ansi, alternate: alternate)
+      end
+
       def visible?(text)
-        screen.include?(text.to_s)
+        visible_screen.include?(text.to_s)
       end
 
       def expect_visible(*texts, timeout: 5, interval: 0.1)
-        raise ArgumentError, "Pass at least one expected string" if texts.empty?
-
-        wait_until(timeout: timeout, interval: interval) { texts.all? { |text| screen.include?(text.to_s) } }
-        self
-      rescue Timeout::Error
-        current = screen rescue "<screen unavailable>"
-        missing = texts.reject { |text| current.include?(text.to_s) }
-        raise expectation_error(
-          "Expected terminal #{name} to show #{missing.map(&:inspect).join(", ")}.",
-          expected: texts, actual: current, timeout: timeout
-        )
+        expect_terminal_condition(:visible, texts, timeout: timeout, interval: interval)
       end
 
       def expect_not_visible(*texts, timeout: 5, interval: 0.1)
-        raise ArgumentError, "Pass at least one string" if texts.empty?
-
-        wait_until(timeout: timeout, interval: interval) { texts.none? { |text| screen.include?(text.to_s) } }
-        self
-      rescue Timeout::Error
-        current = screen rescue "<screen unavailable>"
-        present = texts.select { |text| current.include?(text.to_s) }
-        raise expectation_error(
-          "Expected terminal #{name} not to show #{present.map(&:inspect).join(", ")}.",
-          expected: texts, actual: current, timeout: timeout
-        )
+        expect_terminal_condition(:not_visible, texts, timeout: timeout, interval: interval)
       end
 
       def wait_until(timeout: 5, interval: 0.1, message: "condition was not met")
@@ -131,6 +137,7 @@ module Scen
         TUI.server_client.run("resize-window", "-t", TUI.server.window_target(name), "-x", columns.to_s, "-y", rows.to_s)
         @columns = columns.to_i
         @rows = rows.to_i
+        emit_interaction("terminal_resized", columns: @columns, rows: @rows)
         self
       end
 
@@ -141,6 +148,33 @@ module Scen
         !pane_dead?
       rescue TUI::Error
         false
+      end
+
+      def pane_metadata
+        ensure_started!
+        fields = %w[
+          pane_pid pane_tty pane_current_command pane_dead pane_dead_status
+          pane_current_path pane_width pane_height alternate_on
+        ]
+        format = fields.map { |field| ['#{', field, '}'].join }.join("\t")
+        values = TUI.server_client.run(
+          "display-message", "-p", "-t", target, format, allow_failure: true
+        ).strip.split("\t", -1)
+        return { "raw" => values.first.to_s } unless values.length == fields.length
+
+        {
+          "pid" => integer_or_nil(values[0]),
+          "tty" => values[1],
+          "current_command" => values[2],
+          "dead" => values[3] == "1",
+          "exit_status" => integer_or_nil(values[4]),
+          "current_path" => values[5],
+          "width" => integer_or_nil(values[6]),
+          "height" => integer_or_nil(values[7]),
+          "alternate_screen_active" => values[8] == "1"
+        }
+      rescue StandardError => error
+        { "error" => "#{error.class}: #{error.message}" }
       end
 
       def wait_for_exit(timeout: 5, interval: 0.1)
@@ -160,12 +194,46 @@ module Scen
 
       private
 
-      def expectation_error(message, expected:, actual:, timeout:)
+      def expect_terminal_condition(type, texts, timeout:, interval:)
+        raise ArgumentError, "Pass at least one expected string" if texts.empty?
+
+        started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        emit_interaction("expectation_started", expectation: type.to_s,
+                         expected: texts.map(&:to_s), timeout_ms: (timeout.to_f * 1000).round)
+        begin
+          wait_until(timeout: timeout, interval: interval) do
+            current = visible_screen
+            type == :visible ? texts.all? { |text| current.include?(text.to_s) } :
+              texts.none? { |text| current.include?(text.to_s) }
+          end
+          emit_interaction("expectation_passed", expectation: type.to_s,
+                           duration_ms: elapsed_ms(started_at), expected: texts.map(&:to_s))
+          self
+        rescue Timeout::Error
+          current = visible_screen rescue "<screen unavailable>"
+          matching = type == :visible ? texts.reject { |text| current.include?(text.to_s) } :
+            texts.select { |text| current.include?(text.to_s) }
+          expectation = type == :visible ? "show" : "hide"
+          error = expectation_error(
+            "Expected terminal #{name} to #{expectation} #{matching.map(&:inspect).join(", ")}.",
+            expected: texts, actual: current, expectation_type: type, timeout: timeout
+          )
+          emit_interaction("expectation_failed", expectation: type.to_s,
+                           expected: texts.map(&:to_s), timeout_ms: (timeout.to_f * 1000).round,
+                           actual_empty: current.to_s.strip.empty?)
+          raise error
+        end
+      end
+
+      def expectation_error(message, expected:, actual:, expectation_type:, timeout:)
         scrollback = screen(history: true) rescue nil
+        process_alive = alive? rescue nil
+        pane = pane_metadata
         artifacts = Artifacts.capture_terminal(
           session: self, screen: actual, scrollback: scrollback,
-          expected: expected, timeout: timeout, cwd: @cwd,
-          command: @command, environment_keys: @env.keys
+          expected: expected, expectation_type: expectation_type,
+          timeout: timeout, cwd: @cwd, command: @command,
+          environment_keys: @env.keys, process_alive: process_alive
         )
         details = if artifacts.empty?
           "\nCurrent screen:\n#{actual}"
@@ -173,9 +241,26 @@ module Scen
           "\nTerminal artifacts: #{artifacts.map { |artifact| artifact[:path] }.join(", ")}"
         end
         ExpectationError.new(
-          "#{message}#{details}", expected: expected, session_name: name,
-          timeout: timeout, artifacts: artifacts
+          "#{message}#{details}", expected: expected, actual: actual,
+          expectation_type: expectation_type, session_name: name,
+          timeout: timeout, artifacts: artifacts, process_alive: process_alive,
+          pane: pane
         )
+      end
+
+      def emit_interaction(event, **attributes)
+        scenario_id = ENV["SCEN_CURRENT_SCENARIO_ID"]
+        Events.emit(event, scenario_id: scenario_id, session: name, **attributes) if scenario_id
+      end
+
+      def elapsed_ms(started_at)
+        ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
+      end
+
+      def integer_or_nil(value)
+        Integer(value, 10)
+      rescue ArgumentError, TypeError
+        nil
       end
 
       def target

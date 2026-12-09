@@ -52,12 +52,17 @@ scenario/step records are classified as timed out or interrupted.
 - report.md is a navigable summary with separate file, scenario, and step counts
   and detailed failure messages.
 - report.json is the versioned structured result contract, including source
-  locations, duration_ms values, exception details, logs, and artifact paths.
+  locations, duration_ms values, exception details, per-scenario TUI activity,
+  logs, and artifact paths.
 - junit.xml contains one testcase per scenario, plus a synthetic testcase when
   a file fails before it can report any scenarios.
 - events.jsonl is the chronological lifecycle stream.
-- artifacts/ stores terminal snapshots captured before cleanup on expectation
-  failures; metadata omits command arguments and environment values.
+- artifacts/ stores visible and alternate screen captures (including ANSI),
+  scrollback, Tmux pane metadata, and a process-name tree captured before
+  cleanup on expectation failures. Process snapshots omit full argv and
+  environment values.
+- TUI activity events record session starts, key presses, typed character
+  counts, resizes, and expectation outcomes. Typed content is not recorded.
 
 The parent runner owns aggregation and output generation. Formatters emit
 events but do not calculate run-level statistics or generate report files.

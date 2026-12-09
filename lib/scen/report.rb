@@ -136,10 +136,30 @@ module Scen
         },
         summary: summary,
         files: results.map do |result|
-          result.to_h(directory: directory).merge(path: display_path(result.path))
+          document = result.to_h(directory: directory).merge(path: display_path(result.path))
+          document[:scenarios] = result.scenarios.map { |scenario| scenario_report_hash(scenario) }
+          document
         end,
         artifacts: artifact_files
       }
+    end
+
+    def scenario_report_hash(scenario)
+      document = scenario.to_h
+      document[:source_location] = normalized_source_location(document[:source_location])
+      document[:steps] = document[:steps].map do |step|
+        step.merge(source_location: normalized_source_location(step[:source_location]))
+      end
+      document
+    end
+
+    def normalized_source_location(location)
+      return location unless location.is_a?(Hash)
+
+      path = location["path"] || location[:path]
+      return location unless path
+
+      location.merge("path" => display_path(path))
     end
 
     def artifact_files
@@ -237,11 +257,11 @@ module Scen
           lines << "- Failed step: #{markdown_cell(failed_step.description)}" if failed_step
           error = failed_step&.error || scenario.error
           if error
-            error_class = error["class"] || error[:class] || "Error"
-            error_message = error["message"] || error[:message] || "No error message"
-            lines << "- Exception: #{error_class}"
-            lines << ""
-            error_message.to_s.each_line { |line| lines << "> #{markdown_cell(line.chomp)}" }
+            error_kind = error["failure_kind"] || error[:failure_kind]
+            lines << "- Failure kind: #{markdown_cell(error_kind)}" if error_kind
+            append_exception_chain(lines, error)
+            expectation = error["expectation"] || error[:expectation]
+            append_expectation_details(lines, expectation) if expectation
           end
           if failed_step&.source_location
             lines << "- Step source: #{format_location(failed_step.source_location)}"
@@ -254,6 +274,7 @@ module Scen
               lines << "- Artifact: [#{description}](#{artifact_path})"
             end
           end
+          append_activity(lines, scenario) unless scenario.activity.empty?
           lines << "- Full log: [#{relative_path(result.log_path)}](#{relative_path(result.log_path)})"
           lines << ""
         end
@@ -266,6 +287,78 @@ module Scen
       File.write(File.join(directory, "report.md"), lines.join("\n"))
     end
 
+    def append_exception_chain(lines, error, depth = 0, label = "Exception")
+      return if depth > 8 || error.nil?
+
+      error_class = error["class"] || error[:class] || "Error"
+      error_message = error["message"] || error[:message] || "No error message"
+      lines << "- #{label}: #{markdown_cell(error_class)}"
+      error_message.to_s.each_line do |line|
+        lines << "> #{markdown_cell(line.chomp)}"
+      end
+      cause = error["cause"] || error[:cause]
+      append_exception_chain(lines, cause, depth + 1, "Caused by") if cause
+    end
+
+    def append_expectation_details(lines, expectation)
+      type = expectation["type"] || expectation[:type] || "terminal"
+      timeout = expectation["timeout_ms"] || expectation[:timeout_ms]
+      expected = expectation["expected"] || expectation[:expected] || []
+      actual = expectation["actual"] || expectation[:actual]
+      lines << ""
+      lines << "**Terminal expectation:** #{markdown_cell(type)}#{timeout ? " (#{format("%.2f", timeout.to_f / 1000)}s)" : ""}"
+      lines << ""
+      lines << "**Expected:**"
+      lines.concat(fenced_block(Array(expected).join("\n")))
+      lines << ""
+      lines << "**Actual screen:**"
+      actual_text = actual.to_s.empty? || actual.to_s.strip.empty? ? "<empty>" : actual.to_s
+      lines.concat(fenced_block(actual_text))
+    end
+
+    def fenced_block(value)
+      longest = value.to_s.scan(/\`+/).map(&:length).max || 0
+      fence = "`" * [3, longest + 1].max
+      ["#{fence}text", value.to_s, fence]
+    end
+
+    def append_activity(lines, scenario)
+      lines << ""
+      lines << "**TUI activity:**"
+      started = begin
+        Time.parse(scenario.started_at) if scenario.started_at
+      rescue ArgumentError
+        nil
+      end
+      scenario.activity.each do |event|
+        timestamp = begin
+          event_time = Time.parse(event["timestamp"])
+          started ? format("+%.2fs", event_time - started) : event_time.strftime("%H:%M:%S")
+        rescue ArgumentError, TypeError
+          "—"
+        end
+        detail = case event["event"]
+        when "tui_started"
+          "started #{event["session"]} (#{event["executable"]}, #{event["command_type"]})"
+        when "text_typed"
+          "typed #{event["characters"]} characters in #{event["session"]}"
+        when "key_pressed"
+          "pressed #{Array(event["keys"]).join(" + ")} in #{event["session"]}"
+        when "terminal_resized"
+          "resized #{event["session"]} to #{event["columns"]}×#{event["rows"]}"
+        when "expectation_started"
+          "waiting for #{event["expectation"]}: #{Array(event["expected"]).map(&:inspect).join(", ")}"
+        when "expectation_passed"
+          "expectation passed in #{format("%.3f", event.fetch("duration_ms", 0).to_f / 1000)}s"
+        when "expectation_failed"
+          "expectation timed out after #{format("%.2f", event.fetch("timeout_ms", 0).to_f / 1000)}s"
+        else
+          event["event"].to_s
+        end
+        lines << "- #{timestamp}: #{markdown_cell(detail)}"
+      end
+    end
+
     def markdown_cell(value)
       value.to_s.gsub("|", "\\|").gsub("\n", " ")
     end
@@ -275,6 +368,7 @@ module Scen
 
       path = location["path"] || location[:path]
       line = location["line"] || location[:line]
+      path = display_path(path) if path
       line ? "#{path}:#{line}" : path.to_s
     end
 
@@ -299,7 +393,8 @@ module Scen
         case scenario.status
         when :failed
           error = scenario.steps.find { |step| step.status == :failed }&.error || scenario.error || {}
-          lines << %(    <failure type="#{xml(error["class"] || "Failure")}" message="#{xml(error["message"] || "Scenario failed")}">#{xml(error["message"] || "Scenario failed")}</failure>)
+          details = junit_failure_details(error)
+          lines << %(    <failure type="#{xml(error["class"] || "Failure")}" message="#{xml(error["message"] || "Scenario failed")}">#{xml(details)}</failure>)
         when :pending, :skipped
           lines << %(    <skipped message="#{xml(scenario.status.to_s)}"/>)
         when :timed_out, :interrupted, :error
@@ -323,6 +418,23 @@ module Scen
 
       lines << "</testsuite>"
       File.write(File.join(directory, "junit.xml"), lines.join("\n") + "\n")
+    end
+
+    def junit_failure_details(error)
+      details = [error["message"] || error[:message] || "Scenario failed"]
+      expectation = error["expectation"] || error[:expectation]
+      if expectation
+        details << "Expected: #{Array(expectation["expected"] || expectation[:expected]).join(", ")}"
+        details << "Actual: #{expectation["actual"] || expectation[:actual]}"
+      end
+      cause = error["cause"] || error[:cause]
+      while cause
+        details << "Caused by #{cause["class"] || cause[:class]}: #{cause["message"] || cause[:message]}"
+        cause = cause["cause"] || cause[:cause]
+      end
+      artifacts = error["artifacts"] || error[:artifacts] || []
+      details << "Artifacts: #{artifacts.map { |artifact| artifact["path"] || artifact[:path] }.join(", ")}" unless artifacts.empty?
+      details.join("\n")
     end
 
     def xml(value)

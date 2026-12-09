@@ -38,16 +38,32 @@ module Scen
         }
 
         if defined?(TUI::ExpectationError) && error.is_a?(TUI::ExpectationError)
-          payload[:expected] = error.expected
+          payload[:failure_kind] = "expectation_timeout"
+          payload[:expectation] = {
+            type: error.expectation_type.to_s,
+            expected: error.expected,
+            actual: error.actual,
+            timeout_ms: (error.timeout.to_f * 1000).round
+          }
           payload[:session] = error.session_name
-          payload[:timeout_ms] = (error.timeout.to_f * 1000).round if error.timeout
+          payload[:process_alive] = error.process_alive
+          payload[:pane] = error.pane
           payload[:artifacts] = error.artifacts
         end
 
-        if (cause = error.cause) && !cause.equal?(error)
-          payload[:cause] = { class: cause.class.name, message: cause.message.to_s }
-        end
+        payload[:cause] = exception_cause_payload(error.cause) if error.cause && !error.cause.equal?(error)
+        payload
+      end
 
+      private
+
+      def exception_cause_payload(error, depth = 0)
+        return nil unless error && depth < 8
+
+        payload = { class: error.class.name, message: error.message.to_s }
+        if error.cause && !error.cause.equal?(error)
+          payload[:cause] = exception_cause_payload(error.cause, depth + 1)
+        end
         payload
       end
     end

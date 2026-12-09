@@ -115,13 +115,21 @@ examples are reported as scenarios. A run creates .scen/runs/<run-id>/ with:
 - junit.xml: one JUnit testcase per scenario (plus file-level infrastructure errors).
 - events.jsonl: timestamped JSON Lines lifecycle events.
 - logs/: combined stdout/stderr log for each scenario file.
-- artifacts/: terminal screen, raw screen, scrollback, and metadata captured when
-  a TUI expectation fails.
+- artifacts/: terminal snapshots, pane metadata, and a process-name tree
+  captured when a TUI expectation fails.
 
 The report distinguishes scenario files from scenarios and steps. A failed step
 also records later steps as skipped, so the report explains where execution
-stopped. Terminal artifacts are captured before Tmux cleanup; command arguments
-and environment values are not copied into artifact metadata.
+stopped. Failed terminal expectations include structured expected/actual data,
+timeout classification, process state, exception causes, and artifact links.
+The artifacts include compact and unmodified screen captures, ANSI-preserving
+captures, the alternate screen, scrollback, Tmux pane metadata, and a process
+tree. Process snapshots include command names and process state, not full argv
+or environment values.
+
+The JSON scenario records and event stream also include a TUI activity timeline:
+session starts, key presses, text lengths, resizes, and expectation outcomes.
+Typed text is never recorded by default.
 
 ## TUI API
 
