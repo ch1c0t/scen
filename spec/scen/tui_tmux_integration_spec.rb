@@ -34,7 +34,7 @@ RSpec.describe "Scen TUI integration with tmux" do
       visible = terminal.visible_screen
 
       expect(raw_before_failure).to include(marker), "raw PTY output did not contain the marker"
-      expect(raw_before_failure).to include("\\e[?1049h")
+      expect(raw_before_failure).to include("\e[?1049h")
       expect(pane["alternate_screen_active"]).to be(true),
         "tmux did not report alternate screen active: #{pane.inspect}; raw=#{raw_before_failure.inspect}"
       expect(alternate).to include(marker),
