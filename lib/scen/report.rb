@@ -209,6 +209,21 @@ module Scen
         end
       end
 
+      lines.concat(["", "## Step details", ""])
+      results.each do |result|
+        result.scenarios.each do |scenario|
+          lines << "### #{markdown_cell(scenario.description)}"
+          lines << ""
+          lines << "| Step | Result | Duration | Source |"
+          lines << "|---|---|---:|---|"
+          scenario.steps.each do |step|
+            source = step.source_location ? format_location(step.source_location) : "—"
+            lines << "| #{markdown_cell(step.description)} | **#{step.status.to_s.upcase}** | #{format("%.2f", step.duration)}s | #{markdown_cell(source)} |"
+          end
+          lines << "" unless scenario.steps.empty?
+        end
+      end
+
       failures = results.flat_map { |result| result.scenarios.map { |scenario| [result, scenario] if scenario.failed? }.compact }
       unless failures.empty?
         lines.concat(["", "## Failures", ""])
