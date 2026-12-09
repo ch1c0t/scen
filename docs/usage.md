@@ -99,13 +99,19 @@ The artifacts for a TUI expectation failure include:
 - `scrollback.txt` and `scrollback.ansi.txt`: terminal history.
 - `pane.json`: pane PID, TTY, current command/path, dimensions, dead state,
   exit status, and alternate-screen state when tmux exposes them.
-- `processes.txt`: the pane process and descendants, showing command names and
-  process state but not full command arguments.
+- `processes.txt` and `processes.json`: the pane process and descendants,
+  including PID/PPID/state, working directory, executable and stdin/stdout/stderr
+  targets where the operating system exposes them. Full argv and environment
+  values are not dumped.
+- `tty-state.txt`: terminal line settings from `stty -a`, when available.
 - `pty-output.bin` and `pty-output.txt`: raw pane output bytes and a UTF-8-scrubbed
   view when raw capture is enabled.
 
 Each scenario's JSON result also contains an `activity` array. It records
-TUI starts, key presses, typed character counts, terminal resizes, raw output
-capture, attached artifacts, and expectation start/pass/fail events. Typed text and environment values are not
+TUI starts, key presses, typed character counts, terminal resizes, content-free
+PTY output byte counts and alternate-screen transitions, raw output capture,
+attached artifacts, and expectation start/pass/fail events. Typed text is never
+recorded. Only a small allowlist of terminal and shell startup variables is
+included in terminal metadata; arbitrary application environment values are not
 recorded. The Markdown failure section shows this timeline for failed
 scenarios; the same structured events are available in `events.jsonl`.

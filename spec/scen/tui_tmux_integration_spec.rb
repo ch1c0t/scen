@@ -55,7 +55,16 @@ RSpec.describe "Scen TUI integration with tmux" do
       raw_output = File.binread(File.join(directory, raw_artifact.fetch(:path)))
       expect(raw_output).to include(marker)
       expect(failure.artifacts.map { |artifact| File.basename(artifact[:path]) })
-        .to include("pty-output.txt", "alternate-screen.txt", "pane.json")
+        .to include("pty-output.txt", "alternate-screen.txt", "pane.json", "processes.json", "tty-state.txt")
+      activity_events = File.readlines(ENV.fetch("SCEN_EVENT_FILE")).map { |line| JSON.parse(line) }
+      output_activity = activity_events.select { |event| event["event"] == "pty_output_activity" }
+      expect(output_activity).not_to be_empty
+      expect(output_activity.last).to include(
+        "total_bytes" => raw_output.bytesize,
+        "alternate_screen_enters" => 1,
+        "alternate_screen_leaves" => 0
+      )
+      expect(output_activity.last).not_to have_key("data")
     ensure
       terminal&.stop
       ENV["SCEN_ARTIFACTS_DIR"] = previous_artifacts

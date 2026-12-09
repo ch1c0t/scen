@@ -2,10 +2,16 @@
 
 require "timeout"
 require "shellwords"
+require "rbconfig"
 
 module Scen
   module TUI
     class Session
+      DIAGNOSTIC_ENVIRONMENT_KEYS = %w[
+        TERM SHELL ZDOTDIR TERM_PROGRAM COLORTERM LANG LC_ALL LC_CTYPE
+        HOME XDG_CONFIG_HOME
+      ].freeze
+
       attr_reader :name, :columns, :rows
 
       def initialize(name: nil, columns: 100, rows: 32, cwd: Dir.pwd, env: {}, keep: Scen.keep?, capture_output: nil)
@@ -204,6 +210,15 @@ module Scen
         @capture_output
       end
 
+      # Record only variables that affect terminal and shell startup.
+      # Arbitrary application environment values are intentionally excluded.
+      def diagnostic_environment
+        DIAGNOSTIC_ENVIRONMENT_KEYS.each_with_object({}) do |key, values|
+          value = @env.fetch(key, ENV[key])
+          values[key] = value unless value.nil? || value.empty?
+        end
+      end
+
       attr_reader :output_capture_path, :output_capture_error
 
       private
@@ -213,7 +228,16 @@ module Scen
         raise ConfigurationError, "PTY output capture requires SCEN_ARTIFACTS_DIR" unless path
 
         @output_capture_path = path
-        command = "cat >> #{Shellwords.escape(path)}"
+        command = Shellwords.join([
+          RbConfig.ruby,
+          File.expand_path("pty_recorder.rb", __dir__),
+          path,
+          ENV["SCEN_EVENT_FILE"].to_s,
+          ENV["SCEN_RUN_ID"].to_s,
+          ENV["SCEN_FILE"].to_s,
+          ENV["SCEN_CURRENT_SCENARIO_ID"].to_s,
+          name
+        ])
         TUI.server_client.run("pipe-pane", "-o", "-O", "-t", target, command)
         @output_capture_active = true
         relative_path = path.delete_prefix("#{ENV.fetch("SCEN_ARTIFACTS_DIR")}/")

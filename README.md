@@ -123,13 +123,15 @@ also records later steps as skipped, so the report explains where execution
 stopped. Failed terminal expectations include structured expected/actual data,
 timeout classification, process state, exception causes, and artifact links.
 The artifacts include compact and unmodified screen captures, ANSI-preserving
-captures, the alternate screen, scrollback, Tmux pane metadata, and a process
-tree. Process snapshots include command names and process state, not full argv
-or environment values.
+captures, the alternate buffer, scrollback, Tmux pane metadata, process details,
+TTY settings, and (when enabled) raw pane output. Process snapshots include
+command names and process state, but not full argv or arbitrary environment
+values.
 
 The JSON scenario records and event stream also include a TUI activity timeline:
-session starts, key presses, text lengths, resizes, and expectation outcomes.
-Typed text is never recorded by default.
+session starts, key presses, text lengths, resizes, content-free PTY output byte
+counts, alternate-screen transitions, and expectation outcomes. Neither typed
+text nor terminal output text is written to the activity timeline.
 
 ## TUI API
 

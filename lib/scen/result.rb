@@ -161,7 +161,7 @@ module Scen
           started_at: nil, finished_at: nil, steps: {}, error: nil, activity: []
         })
 
-        if %w[tui_started text_typed key_pressed terminal_resized pty_capture_started pty_capture_stopped pty_capture_failed artifact_attached
+        if %w[tui_started text_typed key_pressed terminal_resized pty_capture_started pty_capture_stopped pty_capture_failed pty_output_activity artifact_attached
                expectation_started expectation_passed expectation_failed].include?(event["event"])
           scenario[:activity] << event
         end

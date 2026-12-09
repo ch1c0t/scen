@@ -4,6 +4,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "time"
+require "timeout"
 
 module Scen
   module Artifacts
@@ -22,7 +23,7 @@ module Scen
 
         FileUtils.mkdir_p(directory)
         path = File.join(directory, "pty-output.bin")
-        File.binwrite(path, "")
+        File.open(path, "wb", 0o600) {}
         path
       end
 
@@ -83,8 +84,11 @@ module Scen
 
         snapshots.each { |name, content| File.write(File.join(directory, name), content) }
         binary_snapshots.each { |name, content| File.binwrite(File.join(directory, name), content) }
+        process_data = process_tree_data(pane["pid"], pane["tty"])
+        snapshots["processes.json"] = JSON.pretty_generate(process_data) + "\n"
+        snapshots["processes.txt"] = process_tree_text(process_data) + "\n"
+        snapshots["tty-state.txt"] = tty_state(pane["tty"])
         File.write(File.join(directory, "pane.json"), JSON.pretty_generate(pane) + "\n")
-        File.write(File.join(directory, "processes.txt"), process_tree(pane["pid"]) + "\n")
 
         all_snapshots = snapshots.merge(binary_snapshots)
         capture_summary = all_snapshots.transform_values do |content|
@@ -100,7 +104,13 @@ module Scen
           cwd: cwd,
           executable: command,
           environment_keys: environment_keys.sort,
+          diagnostic_environment: session.diagnostic_environment,
           pane: pane,
+          process_tree: {
+            process_count: process_data[:processes].length,
+            pane_tty: process_data[:pane_tty],
+            processes_attached_to_pane_tty: process_data[:processes].count { |process| process[:stdio_connected_to_pane_tty] }
+          },
           pty_output_capture: {
             enabled: session.capture_output?,
             error: session.output_capture_error,
@@ -208,40 +218,100 @@ module Scen
       end
 
       # Capture process names and state, not argv or environment values, which
-      # may contain credentials supplied by the test.
-      def process_tree(root_pid)
-        return "Pane process ID unavailable." unless root_pid.to_s.match?(/\A\d+\z/)
+      # Collect descendants without recording command arguments or complete
+      # environment values. Linux /proc links expose cwd, executable and
+      # standard-stream targets, including whether each child retains the pane PTY.
+      def process_tree_data(root_pid, pane_tty)
+        unless root_pid.to_s.match?(/\A\d+\z/)
+          return { root_pid: nil, pane_tty: pane_tty, processes: [], error: "Pane process ID unavailable." }
+        end
 
         stdout, _stderr, status = Open3.capture3("ps", "-eo", "pid=,ppid=,stat=,etime=,comm=")
-        return "Could not inspect processes (ps exited unsuccessfully)." unless status.success?
+        unless status.success?
+          return { root_pid: root_pid.to_i, pane_tty: pane_tty, processes: [], error: "Could not inspect processes (ps exited unsuccessfully)." }
+        end
 
-        processes = stdout.lines.filter_map do |line|
+        table = stdout.lines.filter_map do |line|
           fields = line.strip.split(/\s+/, 5)
           next unless fields.length == 5
 
           pid, ppid, state, elapsed, command = fields
           { pid: pid.to_i, ppid: ppid.to_i, state: state, elapsed: elapsed, command: command }
         end
-        by_pid = processes.to_h { |process| [process[:pid], process] }
-        children = processes.group_by { |process| process[:ppid] }
-        lines = []
+        by_pid = table.to_h { |process| [process[:pid], process] }
+        children = table.group_by { |process| process[:ppid] }
+        selected = []
         visit = lambda do |pid, depth|
-          return if depth > 8 || lines.length >= 100
+          return if depth > 8 || selected.length >= 100 || selected.any? { |process| process[:pid] == pid }
 
           process = by_pid[pid]
           return unless process
 
-          lines << format("%sPID %-7d PPID %-7d %-5s %8s %s",
-                          "  " * depth, process[:pid], process[:ppid],
-                          process[:state], process[:elapsed], process[:command])
+          selected << process.merge(depth: depth)
           (children[pid] || []).sort_by { |child| child[:pid] }.each do |child|
             visit.call(child[:pid], depth + 1)
           end
         end
         visit.call(root_pid.to_i, 0)
-        lines.empty? ? "Pane process #{root_pid} was not present in the process table." : lines.join("\n")
+
+        details = selected.map do |process|
+          stdio = %w[0 1 2].to_h { |fd| [fd, proc_link(process[:pid], "fd/#{fd}")] }
+          process.merge(
+            cwd: proc_link(process[:pid], "cwd"),
+            executable_path: proc_link(process[:pid], "exe"),
+            stdio: stdio,
+            stdio_connected_to_pane_tty: !pane_tty.to_s.empty? && stdio.values.include?(pane_tty)
+          )
+        end
+        {
+          root_pid: root_pid.to_i, pane_tty: pane_tty, processes: details,
+          error: details.empty? ? "Pane process #{root_pid} was not present in the process table." : nil
+        }
       rescue Errno::ENOENT => error
-        "Process inspection unavailable: #{error.message}"
+        { root_pid: root_pid.to_i, pane_tty: pane_tty, processes: [], error: "Process inspection unavailable: #{error.message}" }
+      end
+
+      def process_tree_text(data)
+        lines = ["Pane PID: #{data[:root_pid] || "unavailable"}; TTY: #{data[:pane_tty] || "unavailable"}"]
+        lines << data[:error] if data[:error]
+        data[:processes].each do |process|
+          indent = "  " * process[:depth].to_i
+          lines << format("%sPID %-7d PPID %-7d %-5s %8s %s",
+                          indent, process[:pid], process[:ppid], process[:state],
+                          process[:elapsed], process[:command])
+          lines << "#{indent}  cwd: #{process[:cwd]}" if process[:cwd]
+          lines << "#{indent}  executable: #{process[:executable_path]}" if process[:executable_path]
+          stdio = process[:stdio].map { |fd, target| "#{fd}=#{target || "unavailable"}" }.join(" ")
+          lines << "#{indent}  stdio: #{stdio}; attached_to_pane_tty=#{process[:stdio_connected_to_pane_tty]}"
+        end
+        lines.join("\n")
+      end
+
+      def proc_link(pid, target)
+        File.readlink("/proc/#{pid}/#{target}")
+      rescue Errno::ENOENT, Errno::EACCES, Errno::EINVAL, Errno::ENOTDIR
+        nil
+      end
+
+      def tty_state(tty)
+        return "Pane TTY unavailable.\n" if tty.to_s.empty? || !tty.start_with?("/dev/") || !File.exist?(tty)
+
+        errors = []
+        [["stty", "-a", "-F", tty], ["stty", "-a", "-f", tty]].each do |command|
+          stdout, stderr, status = Timeout.timeout(2) { Open3.capture3(*command) }
+          return stdout if status.success?
+
+          errors << (stderr.empty? ? stdout : stderr)
+        rescue Errno::ENOENT
+          return "stty is not installed.\n"
+        rescue Timeout::Error
+          return "stty timed out while inspecting #{tty}.\n"
+        end
+        "Could not read terminal settings for #{tty}: #{errors.compact.join(" ").strip}\n"
+      rescue StandardError => error
+        "TTY inspection unavailable: #{error.class}: #{error.message}\n"
+      end
+
       end
     end
   end
