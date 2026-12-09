@@ -5,10 +5,12 @@ RSpec.describe Scen::TUI::Session do
     previous_tmux = ENV["SCEN_TMUX"]
     previous_log = ENV["SCEN_TMUX_LOG"]
     previous_dead = ENV["SCEN_FAKE_PANE_DEAD"]
+    previous_artifacts = ENV["SCEN_ARTIFACTS_DIR"]
     ENV["SCEN_TMUX"] = File.expand_path("../fixtures/fake_tmux", __dir__)
     begin
       Dir.mktmpdir("scen-tmux") do |directory|
         ENV["SCEN_TMUX_LOG"] = File.join(directory, "calls.jsonl")
+        ENV["SCEN_ARTIFACTS_DIR"] = File.join(directory, "artifacts")
         example.run
       end
     ensure
@@ -16,6 +18,7 @@ RSpec.describe Scen::TUI::Session do
       ENV["SCEN_TMUX"] = previous_tmux
       ENV["SCEN_TMUX_LOG"] = previous_log
       ENV["SCEN_FAKE_PANE_DEAD"] = previous_dead
+      ENV["SCEN_ARTIFACTS_DIR"] = previous_artifacts
     end
   end
 
@@ -37,6 +40,38 @@ RSpec.describe Scen::TUI::Session do
 
     calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
     expect(calls.flatten).to include("new-session", "capture-pane", "send-keys", "resize-window")
+  end
+
+  it "captures terminal expectation diagnostics before cleanup" do
+    session = described_class.new(name: "diagnostic", columns: 100, rows: 32)
+    session.start(["ruby", "-e", "sleep"])
+    error = nil
+
+    expect do
+      session.expect_visible("MISSING_MARKER", timeout: 0, interval: 0)
+    end.to raise_error(Scen::TUI::ExpectationError) { |raised| error = raised }
+
+    expect(error.expected).to eq(["MISSING_MARKER"])
+    expect(error.actual).to include("FAKE_SCREEN_READY")
+    expect(error.expectation_type).to eq(:visible)
+    expect(error.process_alive).to be(true)
+    expect(error.pane["pid"]).to eq(999_999)
+
+    artifact_names = error.artifacts.map { |artifact| File.basename(artifact[:path]) }
+    expect(artifact_names).to include(
+      "screen.ansi.txt", "alternate-screen.txt", "alternate-screen.ansi.txt",
+      "scrollback.ansi.txt", "pane.json", "processes.txt", "metadata.json"
+    )
+    metadata_artifact = error.artifacts.find { |artifact| artifact[:path].end_with?("metadata.json") }
+    metadata_path = File.join(ENV.fetch("SCEN_ARTIFACTS_DIR"), metadata_artifact.fetch(:path))
+    metadata = JSON.parse(File.read(metadata_path))
+    expect(metadata.dig("expectation", "expected")).to eq(["MISSING_MARKER"])
+    expect(metadata.dig("captures", "screen.txt", "empty")).to be(false)
+
+    calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
+    capture_calls = calls.select { |call| call.include?("capture-pane") }
+    expect(capture_calls.any? { |call| call.include?("-e") }).to be(true)
+    expect(capture_calls.any? { |call| call.include?("-a") }).to be(true)
   end
 
   it "rejects invalid terminal dimensions" do
