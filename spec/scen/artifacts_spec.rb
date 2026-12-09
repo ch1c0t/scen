@@ -19,17 +19,17 @@ RSpec.describe Scen::Artifacts do
   end
 
   it "copies a file into the current scenario's artifacts immediately" do
+    artifact = nil
     Dir.mktmpdir("zsh-config") do |directory|
       source = File.join(directory, ".zshrc")
       File.write(source, "bindkey '\\em' interms_test_widget\n")
 
       artifact = described_class.attach_file(source, name: "zshrc.txt", description: "Temporary Zsh config")
-      FileUtils.rm_rf(directory)
-
-      expect(File.read(File.join(ENV.fetch("SCEN_ARTIFACTS_DIR"), artifact.fetch(:path))))
-        .to include("interms_test_widget")
-      expect(artifact.fetch(:media_type)).to eq("text/plain")
     end
+
+    expect(File.read(File.join(ENV.fetch("SCEN_ARTIFACTS_DIR"), artifact.fetch(:path))))
+      .to include("interms_test_widget")
+    expect(artifact.fetch(:media_type)).to eq("text/plain")
   end
 
   it "stores generated text and emits a report-linkable activity event" do

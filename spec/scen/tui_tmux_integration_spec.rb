@@ -17,15 +17,30 @@ RSpec.describe "Scen TUI integration with tmux" do
         name: "alternate-tmux-#{Process.pid}", columns: 88, rows: 26, capture_output: true
       )
       failure = nil
+      marker = "SCEN_ALT_SCREEN_READY"
       terminal.start([
         "sh", "-c",
-        "sleep 0.15; printf '\\033[?1049h\\033[2J\\033[HSCEN_ALT_SCREEN_READY'; sleep 10"
+        "sleep 0.3; printf '\\033[?1049h\\033[2J\\033[H#{marker}'; sleep 10"
       ])
 
-      terminal.expect_visible("SCEN_ALT_SCREEN_READY", timeout: 5)
-      expect(terminal.pane_metadata["alternate_screen_active"]).to be(true)
-      expect(terminal.screen(alternate: true)).to include("SCEN_ALT_SCREEN_READY")
-      expect(terminal.visible_screen).to include("SCEN_ALT_SCREEN_READY")
+      # Check the output recorder first so a missing screen marker can be
+      # distinguished from a failure to observe the pane output at all.
+      terminal.wait_until(timeout: 5) do
+        File.binread(terminal.output_capture_path).include?(marker)
+      end
+      raw_before_failure = File.binread(terminal.output_capture_path)
+      pane = terminal.pane_metadata
+      alternate = terminal.screen(alternate: true)
+      visible = terminal.visible_screen
+
+      expect(raw_before_failure).to include(marker), "raw PTY output did not contain the marker"
+      expect(raw_before_failure).to include("\\e[?1049h")
+      expect(pane["alternate_screen_active"]).to be(true),
+        "tmux did not report alternate screen active: #{pane.inspect}; raw=#{raw_before_failure.inspect}"
+      expect(alternate).to include(marker),
+        "tmux alternate-screen capture was empty or missing marker: #{alternate.inspect}; pane=#{pane.inspect}"
+      expect(visible).to include(marker),
+        "visible_screen did not select the alternate buffer: #{visible.inspect}; pane=#{pane.inspect}"
 
       expect do
         terminal.expect_visible("SCEN_MARKER_THAT_WILL_NOT_APPEAR", timeout: 0.2)
@@ -34,8 +49,7 @@ RSpec.describe "Scen TUI integration with tmux" do
       raw_artifact = failure.artifacts.find { |artifact| artifact[:path].end_with?("pty-output.bin") }
       expect(raw_artifact).not_to be_nil
       raw_output = File.binread(File.join(directory, raw_artifact.fetch(:path)))
-      expect(raw_output).to include("SCEN_ALT_SCREEN_READY")
-      expect(raw_output).to include("\\e[?1049h")
+      expect(raw_output).to include(marker)
       expect(failure.artifacts.map { |artifact| File.basename(artifact[:path]) })
         .to include("pty-output.txt", "alternate-screen.txt", "pane.json")
     ensure

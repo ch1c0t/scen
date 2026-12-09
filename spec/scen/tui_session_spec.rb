@@ -113,6 +113,7 @@ RSpec.describe Scen::TUI::Session do
 
     expect(session.capture_output?).to be(true)
     expect(session.output_capture_path).not_to be_nil
+    session.stop
   end
 
   it "rejects invalid terminal dimensions" do
