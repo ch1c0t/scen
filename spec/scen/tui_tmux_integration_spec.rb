@@ -12,7 +12,11 @@ RSpec.describe "Scen TUI integration with tmux" do
   it "captures the active alternate screen and raw pane output" do
     Dir.mktmpdir("scen-pty-capture") do |directory|
       previous_artifacts = ENV["SCEN_ARTIFACTS_DIR"]
+      previous_event_file = ENV["SCEN_EVENT_FILE"]
+      previous_scenario_id = ENV["SCEN_CURRENT_SCENARIO_ID"]
       ENV["SCEN_ARTIFACTS_DIR"] = directory
+      ENV["SCEN_EVENT_FILE"] = File.join(directory, "events.jsonl")
+      ENV["SCEN_CURRENT_SCENARIO_ID"] = "spec/tui_tmux_integration:12:alternate capture"
       terminal = Scen::TUI::Session.new(
         name: "alternate-tmux-#{Process.pid}", columns: 88, rows: 26, capture_output: true
       )
@@ -58,6 +62,13 @@ RSpec.describe "Scen TUI integration with tmux" do
         .to include("pty-output.txt", "alternate-screen.txt", "pane.json", "processes.json", "tty-state.txt")
       activity_events = File.readlines(ENV.fetch("SCEN_EVENT_FILE")).map { |line| JSON.parse(line) }
       output_activity = activity_events.select { |event| event["event"] == "pty_output_activity" }
+      terminal.wait_until(timeout: 2) do
+        activity_events = File.readlines(ENV.fetch("SCEN_EVENT_FILE")).map { |line| JSON.parse(line) }
+        output_activity = activity_events.select { |event| event["event"] == "pty_output_activity" }
+        output_activity.any? { |event| event["final"] }
+      end
+      activity_events = File.readlines(ENV.fetch("SCEN_EVENT_FILE")).map { |line| JSON.parse(line) }
+      output_activity = activity_events.select { |event| event["event"] == "pty_output_activity" }
       expect(output_activity).not_to be_empty
       expect(output_activity.last).to include(
         "total_bytes" => raw_output.bytesize,
@@ -68,6 +79,8 @@ RSpec.describe "Scen TUI integration with tmux" do
     ensure
       terminal&.stop
       ENV["SCEN_ARTIFACTS_DIR"] = previous_artifacts
+      ENV["SCEN_EVENT_FILE"] = previous_event_file
+      ENV["SCEN_CURRENT_SCENARIO_ID"] = previous_scenario_id
     end
   end
 
