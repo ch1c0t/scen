@@ -143,10 +143,10 @@ module Scen
       def pane_metadata
         ensure_started!
         fields = %w[
-          #{pane_pid} #{pane_tty} #{pane_current_command} #{pane_dead}
-          #{pane_dead_status} #{pane_current_path} #{pane_width} #{pane_height} #{alternate_on}
+          pane_pid pane_tty pane_current_command pane_dead pane_dead_status
+          pane_current_path pane_width pane_height alternate_on
         ]
-        format = fields.map { |field| "#{#{field}}" }.join("\t")
+        format = fields.map { |field| ['#{', field, '}'].join }.join("\t")
         values = TUI.server_client.run(
           "display-message", "-p", "-t", target, format, allow_failure: true
         ).strip.split("\t", -1)
