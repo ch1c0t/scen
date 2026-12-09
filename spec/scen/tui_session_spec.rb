@@ -87,7 +87,11 @@ RSpec.describe Scen::TUI::Session do
     expect(metadata.dig("captures", "screen.txt", "empty")).to be(false)
     expect(metadata.dig("diagnostic_environment")).to be_a(Hash)
     expect(error.artifacts.map { |artifact| File.basename(artifact[:path]) })
-      .to include("processes.json", "tty-state.txt")
+      .to include("processes.json", "processes.txt", "tty-state.txt")
+    error.artifacts.each do |artifact|
+      path = File.join(ENV.fetch("SCEN_ARTIFACTS_DIR"), artifact.fetch(:path))
+      expect(File.file?(path)).to be(true), "missing artifact file #{path}"
+    end
 
     calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
     capture_calls = calls.select { |call| call.include?("capture-pane") }

@@ -82,13 +82,13 @@ module Scen
           snapshots["pty-output.capture-error.txt"] = session.output_capture_error
         end
 
-        snapshots.each { |name, content| File.write(File.join(directory, name), content) }
-        binary_snapshots.each { |name, content| File.binwrite(File.join(directory, name), content) }
         process_data = process_tree_data(pane["pid"], pane["tty"])
         snapshots["processes.json"] = JSON.pretty_generate(process_data) + "\n"
         snapshots["processes.txt"] = process_tree_text(process_data) + "\n"
         snapshots["tty-state.txt"] = tty_state(pane["tty"])
         File.write(File.join(directory, "pane.json"), JSON.pretty_generate(pane) + "\n")
+        snapshots.each { |name, content| File.write(File.join(directory, name), content) }
+        binary_snapshots.each { |name, content| File.binwrite(File.join(directory, name), content) }
 
         all_snapshots = snapshots.merge(binary_snapshots)
         capture_summary = all_snapshots.transform_values do |content|
@@ -120,7 +120,7 @@ module Scen
         }
         File.write(File.join(directory, "metadata.json"), JSON.pretty_generate(metadata) + "\n")
 
-        (all_snapshots.keys + %w[pane.json processes.txt metadata.json]).map do |name|
+        (all_snapshots.keys + %w[pane.json metadata.json]).map do |name|
           {
             path: File.join("sessions", File.basename(directory), name),
             description: name.sub(/\.(txt|json|bin)\z/, "").tr("._-", " "),
