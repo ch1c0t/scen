@@ -92,14 +92,24 @@ module Scen
         ensure_started!
         arguments = ["capture-pane", "-p", "-J"]
         arguments << "-e" if ansi
-        arguments << "-a" if alternate
-        arguments.concat(["-S", "-"]) if history
+        if alternate
+          arguments.concat(["-a", "-q"])
+        else
+          arguments.concat(["-S", "-"]) if history
+        end
         arguments.concat(["-t", target])
         TUI.server_client.run(*arguments)
       end
 
+      # Return whichever tmux screen the application is currently displaying.
+      # Full-screen terminal applications commonly switch to the alternate screen.
+      def visible_screen(ansi: false)
+        alternate = pane_metadata["alternate_screen_active"] == true
+        screen(ansi: ansi, alternate: alternate)
+      end
+
       def visible?(text)
-        screen.include?(text.to_s)
+        visible_screen.include?(text.to_s)
       end
 
       def expect_visible(*texts, timeout: 5, interval: 0.1)
@@ -192,7 +202,7 @@ module Scen
                          expected: texts.map(&:to_s), timeout_ms: (timeout.to_f * 1000).round)
         begin
           wait_until(timeout: timeout, interval: interval) do
-            current = screen
+            current = visible_screen
             type == :visible ? texts.all? { |text| current.include?(text.to_s) } :
               texts.none? { |text| current.include?(text.to_s) }
           end
@@ -200,7 +210,7 @@ module Scen
                            duration_ms: elapsed_ms(started_at), expected: texts.map(&:to_s))
           self
         rescue Timeout::Error
-          current = screen rescue "<screen unavailable>"
+          current = visible_screen rescue "<screen unavailable>"
           matching = type == :visible ? texts.reject { |text| current.include?(text.to_s) } :
             texts.select { |text| current.include?(text.to_s) }
           expectation = type == :visible ? "show" : "hide"
