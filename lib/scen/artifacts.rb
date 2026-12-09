@@ -217,7 +217,6 @@ module Scen
         screen.to_s.lines.map(&:rstrip).join("\n").sub(/\n+\z/, "")
       end
 
-      # Capture process names and state, not argv or environment values, which
       # Collect descendants without recording command arguments or complete
       # environment values. Linux /proc links expose cwd, executable and
       # standard-stream targets, including whether each child retains the pane PTY.
@@ -310,8 +309,6 @@ module Scen
         "Could not read terminal settings for #{tty}: #{errors.compact.join(" ").strip}\n"
       rescue StandardError => error
         "TTY inspection unavailable: #{error.class}: #{error.message}\n"
-      end
-
       end
     end
   end
