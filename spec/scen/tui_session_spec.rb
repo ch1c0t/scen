@@ -46,17 +46,18 @@ RSpec.describe Scen::TUI::Session do
     expect(calls.flatten).to include("new-session", "capture-pane", "send-keys", "resize-window")
   end
 
-  it "uses the alternate screen when the application is displaying it" do
+  it "captures the currently displayed screen even when the alternate buffer is active" do
     ENV["SCEN_FAKE_ALTERNATE_ON"] = "1"
     session = described_class.new(name: "alternate", columns: 100, rows: 32)
     session.start(["ruby", "-e", "sleep"])
 
     expect(session.pane_metadata["alternate_screen_active"]).to be(true)
-    expect(session.visible_screen).to include("FAKE_ALTERNATE_SCREEN_READY")
-    expect(session.visible?("FAKE_ALTERNATE_SCREEN_READY")).to be(true)
+    expect(session.visible_screen).to include("FAKE_SCREEN_READY")
+    expect(session.visible?("FAKE_SCREEN_READY")).to be(true)
 
     calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
-    expect(calls.any? { |call| call.include?("capture-pane") && call.include?("-a") }).to be(true)
+    expect(calls.any? { |call| call.include?("capture-pane") && !call.include?("-a") }).to be(true)
+    expect(calls.none? { |call| call.include?("capture-pane") && call.include?("-a") }).to be(true)
   end
 
   it "captures terminal expectation diagnostics before cleanup" do

@@ -20,7 +20,8 @@ RSpec.describe "Scen TUI integration with tmux" do
       marker = "SCEN_ALT_SCREEN_READY"
       terminal.start([
         "sh", "-c",
-        "sleep 0.3; printf '\\033[?1049h\\033[2J\\033[H#{marker}'; sleep 10"
+        "sleep 0.3; printf 'SCEN_MAIN_SCREEN_READY'; sleep 0.1; " \
+          "printf '\\033[?1049h\\033[2J\\033[H#{marker}'; sleep 10"
       ])
 
       # Check the output recorder first so a missing screen marker can be
@@ -30,17 +31,20 @@ RSpec.describe "Scen TUI integration with tmux" do
       end
       raw_before_failure = File.binread(terminal.output_capture_path)
       pane = terminal.pane_metadata
-      alternate = terminal.screen(alternate: true)
+      alternate_buffer = terminal.screen(alternate: true)
+      current_screen = terminal.screen
       visible = terminal.visible_screen
 
       expect(raw_before_failure).to include(marker), "raw PTY output did not contain the marker"
       expect(raw_before_failure).to include("\e[?1049h")
       expect(pane["alternate_screen_active"]).to be(true),
         "tmux did not report alternate screen active: #{pane.inspect}; raw=#{raw_before_failure.inspect}"
-      expect(alternate).to include(marker),
-        "tmux alternate-screen capture was empty or missing marker: #{alternate.inspect}; pane=#{pane.inspect}"
+      expect(current_screen).to include(marker),
+        "default capture-pane did not return the displayed alternate screen: #{current_screen.inspect}"
       expect(visible).to include(marker),
-        "visible_screen did not select the alternate buffer: #{visible.inspect}; pane=#{pane.inspect}"
+        "visible_screen did not return the displayed buffer: #{visible.inspect}; pane=#{pane.inspect}"
+      expect(alternate_buffer).to include("SCEN_MAIN_SCREEN_READY"),
+        "capture-pane -a did not return the saved buffer: #{alternate_buffer.inspect}; pane=#{pane.inspect}"
 
       expect do
         terminal.expect_visible("SCEN_MARKER_THAT_WILL_NOT_APPEAR", timeout: 0.2)

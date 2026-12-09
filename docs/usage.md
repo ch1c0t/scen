@@ -30,8 +30,10 @@ Tmux socket and an attach command.
 
 start accepts argv arrays (recommended) or shell command strings. Use cwd:
 and env: to control the child process. Each TUI session runs in a dedicated
-Tmux session. screen captures the visible screen, and screen(history: true)
-also includes scrollback. Raw pane output can be recorded with `tui(capture_output: true)`
+Tmux session. screen and visible_screen capture the buffer currently displayed.
+screen(alternate: true) asks Tmux for its separate alternate buffer, which can
+be the saved, inactive buffer while a full-screen application is running.
+screen(history: true) also includes scrollback. Raw pane output can be recorded with `tui(capture_output: true)`
 or by setting `SCEN_CAPTURE_PTY=1` for the run. This uses tmux `pipe-pane` and
 stores the byte stream as `pty-output.bin` on a failed terminal expectation; the
 UTF-8-scrubbed companion is `pty-output.txt`. Capture is opt-in because terminal
@@ -91,8 +93,9 @@ The artifacts for a TUI expectation failure include:
 - `screen.txt`: whitespace-compacted visible screen.
 - `screen.raw.txt`: unmodified text returned by tmux for that screen.
 - `screen.ansi.txt`: screen capture with terminal attributes preserved.
-- `alternate-screen.txt` and `alternate-screen.ansi.txt`: alternate-screen
-  captures, useful for full-screen applications.
+- `alternate-screen.txt` and `alternate-screen.ansi.txt`: Tmux's separate
+  alternate-buffer capture; the ordinary screen files represent the buffer
+  currently displayed, including an active full-screen alternate screen.
 - `scrollback.txt` and `scrollback.ansi.txt`: terminal history.
 - `pane.json`: pane PID, TTY, current command/path, dimensions, dead state,
   exit status, and alternate-screen state when tmux exposes them.

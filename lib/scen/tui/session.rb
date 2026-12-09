@@ -92,8 +92,9 @@ module Scen
         self
       end
 
-      # Capture the normal or alternate screen. ANSI mode asks tmux to preserve
-      # terminal attributes as escape sequences; history includes scrollback.
+      # Capture the currently displayed screen by default. With alternate: true,
+      # ask tmux for the separate alternate buffer; this is not necessarily the
+      # buffer currently displayed. ANSI mode preserves terminal attributes.
       def screen(history: false, ansi: false, alternate: false)
         ensure_started!
         arguments = ["capture-pane", "-p", "-J"]
@@ -107,11 +108,11 @@ module Scen
         TUI.server_client.run(*arguments)
       end
 
-      # Return whichever tmux screen the application is currently displaying.
-      # Full-screen terminal applications commonly switch to the alternate screen.
+      # Tmux's default capture-pane target is the buffer currently displayed.
+      # The -a flag selects the separate alternate buffer, which may be the
+      # saved, inactive buffer while the application is using the other screen.
       def visible_screen(ansi: false)
-        alternate = pane_metadata["alternate_screen_active"] == true
-        screen(ansi: ansi, alternate: alternate)
+        screen(ansi: ansi)
       end
 
       def visible?(text)
