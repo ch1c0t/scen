@@ -47,3 +47,19 @@ line for each step and pass/fail result.
 
 The mode requires a real terminal and tmux installed on the host. It creates
 a private socket so existing Tmux sessions and configuration are not altered.
+
+
+## Reports and diagnostic artifacts
+
+Every run writes report.md, report.json, junit.xml, and events.jsonl under
+.scen/runs/<run-id>/. The Markdown report is intended for people; report.json
+is the versioned data contract; JUnit XML is intended for CI test-result
+consumers; and events.jsonl records timestamped run, scenario, and step
+lifecycle events.
+
+The report counts files, scenarios, and steps separately. When a step fails,
+remaining declared steps are recorded as skipped. A TUI expectation failure
+captures screen.txt, screen.raw.txt, scrollback.txt (when available), and
+metadata.json before Tmux cleanup. Artifact metadata records the executable
+name and environment variable names, but not command arguments or environment
+values.

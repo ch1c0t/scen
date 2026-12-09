@@ -17,8 +17,20 @@ module Scen
         definition_builder.instance_eval(&definition)
         raise ScenarioDefinitionError, "Scenario '#{description}' must declare at least one step" if definition_builder.steps.empty?
 
-        it(description, **metadata.merge(scenario: true)) do
-          Executor.new(self).run(definition_builder.steps)
+        call_site = caller_locations(1, 1).first
+        source_path = metadata[:file_path] || call_site&.path
+        source_path = File.expand_path(source_path) if source_path
+        source_path = source_path.delete_prefix("#{Dir.pwd}/") if source_path
+        source_line = metadata[:line_number] || call_site&.lineno
+        scenario_id = "#{source_path || "unknown"}:#{source_line || 0}:#{description}"
+        scenario_metadata = metadata.merge(
+          scenario: true,
+          scen_id: scenario_id,
+          scen_source_location: { path: source_path, line: source_line }
+        )
+
+        it(description, **scenario_metadata) do
+          Executor.new(self, scenario_id: scenario_id).run(definition_builder.steps)
         end
       end
     end

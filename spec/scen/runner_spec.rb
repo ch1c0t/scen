@@ -93,4 +93,68 @@ RSpec.describe Scen::Runner do
       expect(runner.run).to eq(1)
     end
   end
+
+  it "aggregates individual scenario and step results from each scenario file" do
+    Dir.mktmpdir("scen-structured-report") do |directory|
+      scenario_dir = File.join(directory, "scen")
+      FileUtils.mkdir_p(scenario_dir)
+      File.write(File.join(scenario_dir, "acceptance.scen.rb"), <<~'RUBY')
+        require "scen/rspec"
+
+        RSpec.describe "structured acceptance" do
+          scenario "works" do
+            step "first successful action" do
+              File.write(ENV.fetch("SCEN_TEST_MARKER"), "passed")
+            end
+          end
+
+          scenario "fails with useful step information" do
+            step "the failing action" do
+              raise "sentinel failure"
+            end
+
+            step "the action that must not run" do
+              raise "this step should be reported as skipped"
+            end
+          end
+        end
+      RUBY
+
+      marker = File.join(directory, "marker")
+      previous_marker = ENV["SCEN_TEST_MARKER"]
+      ENV["SCEN_TEST_MARKER"] = marker
+      runner = described_class.new(
+        directory: scenario_dir,
+        report_root: File.join(directory, "runs"),
+        output: StringIO.new
+      )
+
+      expect(runner.run).to eq(1)
+      summary = runner.report.summary
+      expect(summary[:files].values_at(:total, :failed)).to eq([1, 1])
+      expect(summary[:scenarios].values_at(:total, :passed, :failed)).to eq([2, 1, 1])
+      expect(summary[:steps].values_at(:total, :passed, :failed, :skipped)).to eq([3, 1, 1, 1])
+
+      report_json = JSON.parse(File.read(File.join(runner.report.directory, "report.json")))
+      expect(report_json.fetch("schema_version")).to eq(1)
+      expect(report_json.dig("summary", "scenarios", "failed")).to eq(1)
+      expect(report_json.dig("files", 0, "scenarios", 1, "steps", 1, "status")).to eq("skipped")
+
+      markdown = File.read(File.join(runner.report.directory, "report.md"))
+      expect(markdown).to include("works", "fails with useful step information",
+                                  "the action that must not run", "sentinel failure")
+
+      junit = File.read(File.join(runner.report.directory, "junit.xml"))
+      expect(junit).to include('tests="2"', 'failures="1"', "sentinel failure")
+
+      events = File.readlines(File.join(runner.report.directory, "events.jsonl"))
+                    .map { |line| JSON.parse(line) }
+      expect(events.map { |event| event.fetch("event") }).to include(
+        "scenario_started", "step_started", "step_failed", "step_skipped", "scenario_failed", "run_finished"
+      )
+    ensure
+      ENV["SCEN_TEST_MARKER"] = previous_marker
+    end
+  end
+
 end

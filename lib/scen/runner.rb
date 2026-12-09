@@ -6,6 +6,8 @@ require "optparse"
 require "open3"
 require "timeout"
 require "securerandom"
+require "time"
+require_relative "events"
 require_relative "result"
 require_relative "report"
 
@@ -36,11 +38,12 @@ module Scen
     end
 
     def run(paths = nil)
-      scenarios = paths.nil? || paths.empty? ? discover : resolve_paths(paths)
-      if scenarios.empty?
+      files = paths.nil? || paths.empty? ? discover : resolve_paths(paths)
+      if files.empty?
         @output.puts("No scenarios found in #{directory} (pattern: #{DISCOVERY_PATTERN})")
-        report.write
-        @output.puts("Report: #{File.join(report.directory, 'report.md')}")
+        report.record_event("run_error", message: "No scenario files found.")
+        report.finish(status: :failed)
+        print_report_paths
         return 1
       end
 
@@ -48,18 +51,19 @@ module Scen
         raise ConfigurationError, "--show requires an interactive terminal; run scen from a TTY"
       end
 
-      @output.puts("Discovered #{scenarios.length} scenario#{scenarios.length == 1 ? '' : 's'} in #{directory}")
-      scenarios.each_with_index do |scenario, index|
-        result = run_one(scenario, index)
+      @output.puts("Discovered #{files.length} scenario file#{files.length == 1 ? "" : "s"} in #{directory}")
+      files.each_with_index do |scenario_file, index|
+        report.record_event("file_started", file: display_path(scenario_file), file_index: index + 1)
+        result = run_one(scenario_file, index)
         report.add(result)
-        if show && keep
-          log_path = report.log_path_for(index, scenario)
-          @output.puts(File.read(log_path)) if File.file?(log_path)
-        end
+        report.record_event("file_finished", file: display_path(scenario_file),
+                            file_index: index + 1, status: result.status.to_s,
+                            exit_code: result.exit_code)
         @output.puts(format_result(result))
         if fail_fast && !result.passed?
-          scenarios[(index + 1)..].to_a.each do |skipped_path|
-            skipped_log = report.log_path_for(scenarios.index(skipped_path), skipped_path)
+          files[(index + 1)..].to_a.each do |skipped_path|
+            skipped_index = files.index(skipped_path)
+            skipped_log = report.log_path_for(skipped_index, skipped_path)
             File.write(skipped_log, "Skipped because --fail-fast stopped after a previous failure.\n")
             report.add(Result.new(path: skipped_path, status: :skipped, exit_code: nil,
                                   duration: 0.0, log_path: skipped_log))
@@ -68,15 +72,13 @@ module Scen
         end
       end
 
-      report.write
-      passed = report.results.count(&:passed?)
-      failed = report.results.count { |result| !result.passed? && !result.skipped? }
-      skipped = report.results.count(&:skipped?)
-      @output.puts("\nScenarios: #{passed} passed, #{failed} failed, #{skipped} skipped")
-      @output.puts("Report: #{File.join(report.directory, 'report.md')}")
-      failed.zero? && skipped.zero? && report.results.length == scenarios.length ? 0 : 1
+      report.finish
+      print_summary
+      print_report_paths
+      report.successful? && report.results.length == files.length ? 0 : 1
     rescue Interrupt
-      @output.puts("\nInterrupted. Partial report: #{File.join(report.directory, 'report.md')}")
+      report.finish(status: :interrupted)
+      @output.puts("\nInterrupted. Partial report: #{File.join(report.directory, "report.md")}")
       130
     end
 
@@ -110,15 +112,34 @@ module Scen
 
     def run_one(path, index)
       log_path = report.log_path_for(index, path)
-      started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      @output.puts("\n[#{index + 1}] #{path}") unless show
-      status, exit_code = execute(path, log_path)
-      duration = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
-      Result.new(path: path, status: status, exit_code: exit_code, duration: duration,
-                 log_path: log_path, error: status == :timed_out ? "Timed out after #{timeout}s" : nil)
+      events_path = report.event_path_for(index, path)
+      artifacts_dir = report.artifacts_path_for(index, path)
+      FileUtils.mkdir_p(artifacts_dir)
+      started_at = Time.now.utc
+      monotonic_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      @output.puts("\n[#{index + 1}] #{display_path(path)}") unless show
+      status, exit_code = execute(path, log_path, events_path, artifacts_dir)
+      duration = Process.clock_gettime(Process::CLOCK_MONOTONIC) - monotonic_started
+      finished_at = Time.now.utc
+      events, = EventCollector.read(events_path)
+      scenarios = EventCollector.scenarios(events, file_status: status)
+      error = status == :timed_out ? "Timed out after #{timeout}s" : nil
+      error ||= "Scenario file process exited with status #{exit_code}" if status == :failed && scenarios.empty?
+      Result.new(
+        path: path, status: status, exit_code: exit_code, duration: duration,
+        log_path: log_path, error: error, scenarios: scenarios,
+        events_path: events_path, artifacts_dir: artifacts_dir,
+        started_at: started_at.iso8601(6), finished_at: finished_at.iso8601(6)
+      )
     end
 
-    def execute(path, log_path)
+    def execute(path, log_path, events_path = nil, artifacts_dir = nil)
+      events_path ||= "#{log_path}.events.jsonl"
+      artifacts_dir ||= "#{log_path}.artifacts"
+      FileUtils.mkdir_p(File.dirname(log_path))
+      FileUtils.mkdir_p(File.dirname(events_path))
+      FileUtils.mkdir_p(artifacts_dir)
+
       tmux_socket = show ? nil : "scen-#{Process.pid}-#{SecureRandom.hex(4)}"
       tmux_session = show ? "scen-#{Process.pid}-#{SecureRandom.hex(4)}" : nil
       original_pane = show && !ENV["TMUX"].to_s.empty? ? ENV["TMUX_PANE"] : nil
@@ -133,7 +154,11 @@ module Scen
         "SCEN_TMUX_SHARED" => show ? "1" : nil,
         "SCEN_TMUX_SOCKET" => tmux_socket,
         "SCEN_TMUX_SESSION" => tmux_session,
-        "SCEN_TMUX_ORIGINAL_PANE" => original_pane
+        "SCEN_TMUX_ORIGINAL_PANE" => original_pane,
+        "SCEN_RUN_ID" => report.run_id,
+        "SCEN_FILE" => display_path(path),
+        "SCEN_EVENT_FILE" => events_path,
+        "SCEN_ARTIFACTS_DIR" => artifacts_dir
       }
       started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       status = nil
@@ -210,7 +235,7 @@ module Scen
 
     def child_command(path)
       runner_code = 'require "scen/rspec"; exit RSpec::Core::Runner.run(ARGV)'
-      [RbConfig.ruby, "-I#{File.expand_path('..', __dir__)}", "-e", runner_code, "--",
+      [RbConfig.ruby, "-I#{File.expand_path("..", __dir__)}", "-e", runner_code, "--",
        "--options", "/dev/null", "--format", "Scen::Formatters::Live", "--require", "scen/rspec", path]
     end
 
@@ -257,13 +282,34 @@ module Scen
       nil
     end
 
+    def display_path(path)
+      expanded = File.expand_path(path)
+      expanded.delete_prefix("#{Dir.pwd}/")
+    end
+
     def format_result(result)
       mark = result.passed? ? "PASS" : (result.timed_out? ? "TIMEOUT" : "FAIL")
       mark = "SKIPPED" if result.skipped?
-      message = format("%-7s %s (%.2fs, exit %s)", mark, result.path, result.duration,
-                       result.exit_code.nil? ? "—" : result.exit_code)
-      message += " — #{result.error}" if result.error
-      message
+      format("%-7s %s (%.2fs, exit %s)", mark, display_path(result.path),
+             result.duration, result.exit_code.nil? ? "—" : result.exit_code)
+    end
+
+    def print_summary
+      summary = report.summary
+      format_counts = lambda do |name, values|
+        "#{name}: #{values[:passed]} passed, #{values[:failed]} failed, " \
+          "#{values[:pending]} pending, #{values[:skipped]} skipped, " \
+          "#{values[:timed_out]} timed out"
+      end
+      @output.puts("\n#{format_counts.call("Files", summary[:files])}")
+      @output.puts(format_counts.call("Scenarios", summary[:scenarios]))
+      @output.puts(format_counts.call("Steps", summary[:steps]))
+    end
+
+    def print_report_paths
+      @output.puts("Report: #{File.join(report.directory, "report.md")}")
+      @output.puts("JSON:   #{File.join(report.directory, "report.json")}")
+      @output.puts("JUnit:  #{File.join(report.directory, "junit.xml")}")
     end
   end
 end
