@@ -34,10 +34,10 @@ module Scen
 
   class ScenarioResult
     attr_reader :id, :description, :status, :duration, :source_location,
-                :started_at, :finished_at, :steps, :error
+                :started_at, :finished_at, :steps, :error, :activity
 
     def initialize(id:, description:, status:, duration: 0.0, source_location: nil,
-                   started_at: nil, finished_at: nil, steps: [], error: nil)
+                   started_at: nil, finished_at: nil, steps: [], error: nil, activity: [])
       @id = id
       @description = description
       @status = status.to_sym
@@ -47,6 +47,7 @@ module Scen
       @finished_at = finished_at
       @steps = steps
       @error = error
+      @activity = activity
     end
 
     def duration_ms
@@ -62,7 +63,7 @@ module Scen
         id: id, description: description, status: status.to_s,
         duration_ms: duration_ms, source_location: source_location,
         started_at: started_at, finished_at: finished_at,
-        steps: steps.map(&:to_h), error: error
+        steps: steps.map(&:to_h), error: error, activity: activity
       }
     end
   end
@@ -157,8 +158,13 @@ module Scen
         scenario = (records[id] ||= {
           id: id, description: event["description"] || id,
           status: :running, duration: 0.0, source_location: event["source_location"],
-          started_at: nil, finished_at: nil, steps: {}, error: nil
+          started_at: nil, finished_at: nil, steps: {}, error: nil, activity: []
         })
+
+        if %w[tui_started text_typed key_pressed terminal_resized
+               expectation_started expectation_passed expectation_failed].include?(event["event"])
+          scenario[:activity] << event
+        end
 
         case event["event"]
         when "scenario_started"
@@ -209,7 +215,7 @@ module Scen
           duration: scenario[:duration], source_location: scenario[:source_location],
           started_at: scenario[:started_at], finished_at: scenario[:finished_at],
           steps: scenario[:steps].values.map { |step| StepResult.new(**step) },
-          error: scenario[:error]
+          error: scenario[:error], activity: scenario[:activity]
         )
       end
     end
