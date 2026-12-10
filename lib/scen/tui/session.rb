@@ -12,7 +12,17 @@ module Scen
         HOME XDG_CONFIG_HOME
       ].freeze
 
-      attr_reader :name, :columns, :rows
+      attr_reader :name
+
+      def columns
+        refresh_dimensions
+        @columns
+      end
+
+      def rows
+        refresh_dimensions
+        @rows
+      end
 
       def initialize(name: nil, columns: nil, rows: nil, cwd: Dir.pwd, env: {}, keep: Scen.keep?, capture_output: nil)
         if (!columns.nil? && !columns.to_i.positive?) || (!rows.nil? && !rows.to_i.positive?)
@@ -347,6 +357,12 @@ module Scen
       def pane_dead?
         value = TUI.server_client.run("display-message", "-p", "-t", target, '#{pane_dead}', allow_failure: true).strip
         value == "1"
+      end
+
+      def refresh_dimensions
+        return unless @started && !@stopped && @auto_size && TUI.server.shared?
+
+        @columns, @rows = TUI.server.pane_dimensions(name)
       end
 
       def ensure_started!
