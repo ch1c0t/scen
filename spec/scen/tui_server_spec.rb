@@ -65,6 +65,21 @@ RSpec.describe Scen::TUI::Server do
       server.close
       expect(calls).to include(["switch-client", "-t", "%99"],
                                ["kill-session", "-t", "=scen-unit-test"])
+
+    it "lets automatically sized visible windows follow the attached Tmux client" do
+      server = described_class.new(show: true, keep: false)
+      calls = []
+      allow(server.client).to receive(:run) do |*arguments, **_options|
+        calls << arguments
+        "@7 %7\\n" if arguments.first == "new-session"
+      end
+
+      server.create_session(name: "automatic", command: ["sh", "-c", "sleep 10"],
+                            columns: 120, rows: 42, cwd: Dir.pwd, env: {}, auto_size: true)
+
+      expect(calls).to include(["set-option", "-w", "-t", "@7", "window-size", "latest"])
+      expect(calls).not_to include(["resize-window", "-t", "@7", "-x", "120", "-y", "42"])
+    end
     end
   end
 end
