@@ -76,6 +76,25 @@ RSpec.describe Scen::TUI::Session do
     expect(calls.any? { |call| call.include?("switch-client") && call.include?("%1") }).to be(true)
   end
 
+  it "keeps explicitly requested dimensions fixed in show mode" do
+    ENV["SCEN_SHOW"] = "1"
+    ENV["SCEN_TMUX_SHARED"] = "1"
+    ENV["SCEN_TMUX_SESSION"] = "scen-fixed-size"
+    ENV["SCEN_TMUX_ORIGINAL_PANE"] = "%99"
+
+    session = described_class.new(name: "fixed-size", columns: 111, rows: 35)
+    session.start(["ruby", "-e", "sleep"])
+
+    expect(session.columns).to eq(111)
+    expect(session.rows).to eq(35)
+
+    calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
+    create_call = calls.find { |call| call.include?("new-session") }
+    expect(create_call).to include("-x", "111", "-y", "35")
+    expect(calls.any? { |call| call.include?("window-size") && call.last == "manual" }).to be(true)
+    expect(calls.any? { |call| call.include?("resize-window") }).to be(true)
+  end
+
   it "captures the currently displayed screen even when the alternate buffer is active" do
     ENV["SCEN_FAKE_ALTERNATE_ON"] = "1"
     session = described_class.new(name: "alternate", columns: 100, rows: 32)
