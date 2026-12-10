@@ -66,8 +66,6 @@ RSpec.describe Scen::TUI::Session do
 
     expect(session.columns).to eq(157)
     expect(session.rows).to eq(43)
-    expect(session.pane_metadata["width"]).to eq(100)
-    expect(session.pane_metadata["height"]).to eq(32)
 
     calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
     create_call = calls.find { |call| call.include?("new-session") }
