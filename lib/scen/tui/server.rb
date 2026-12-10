@@ -3,6 +3,7 @@
 require "securerandom"
 require "shellwords"
 require "timeout"
+require "io/console"
 
 module Scen
   module TUI
@@ -31,12 +32,27 @@ module Scen
         end
       end
 
-      def create_session(name:, command:, columns:, rows:, cwd:, env:)
+      # Return dimensions as [columns, rows]. In visible mode, use the pane
+      # that Scen temporarily replaces, or the invoking TTY when run outside
+      # Tmux. Headless sessions keep their stable default dimensions.
+      def default_dimensions
+        return [100, 32] unless follow_client_size?
+
+        pane_dimensions || terminal_dimensions || [100, 32]
+      end
+
+      # Visible sessions with omitted dimensions follow the attached client's
+      # size. Explicit dimensions and headless sessions remain deterministic.
+      def follow_client_size?
+        @shared && @show
+      end
+
+      def create_session(name:, command:, columns:, rows:, cwd:, env:, auto_size: false)
         raise TUI::Error, "TUI session #{name} already exists" if @sessions.include?(name)
 
         command_line = command_line_for(command)
         if @shared
-          create_shared_window(name, command_line, columns, rows, cwd, env)
+          create_shared_window(name, command_line, columns, rows, cwd, env, auto_size: auto_size)
         else
           create_private_session(name, command_line, columns, rows, cwd, env)
         end
@@ -140,7 +156,7 @@ module Scen
         @client.run("set-option", "-w", "-t", "#{name}:0", "window-size", "manual")
       end
 
-      def create_shared_window(name, command_line, columns, rows, cwd, env)
+      def create_shared_window(name, command_line, columns, rows, cwd, env, auto_size: false)
         window_name = name.to_s.gsub(/[^A-Za-z0-9_-]/, "-")[0, 32]
         arguments = if @session_created
           ["new-window", "-d", "-P", "-F", '#{window_id} #{pane_id}', "-t", @session_name, "-n", window_name]
@@ -160,9 +176,46 @@ module Scen
 
         @targets[name] = { window_id: window_id, pane_id: pane_id }
         @client.run("set-option", "-w", "-t", window_id, "remain-on-exit", "on")
-        @client.run("set-option", "-w", "-t", window_id, "window-size", "manual")
-        @client.run("resize-window", "-t", window_id, "-x", columns.to_s, "-y", rows.to_s)
+        @client.run("set-option", "-w", "-t", window_id, "window-size", auto_size ? "latest" : "manual")
+        # resize-window switches window-size back to manual. Do not call it
+        # when the window is meant to track the visible Tmux client.
+        unless auto_size
+          @client.run("resize-window", "-t", window_id, "-x", columns.to_s, "-y", rows.to_s)
+        end
         @session_created = true
+      end
+
+      def pane_dimensions
+        return unless @inside_tmux
+
+        output = @client.run(
+          "display-message", "-p", "-t", @original_pane,
+          '#{pane_width} #{pane_height}', allow_failure: true
+        )
+        dimensions_from(output)
+      rescue TUI::Error, SystemCallError
+        nil
+      end
+
+      def terminal_dimensions
+        File.open("/dev/tty", "r+") do |tty|
+          rows, columns = tty.winsize
+          return [columns, rows] if columns.positive? && rows.positive?
+        end
+        nil
+      rescue SystemCallError, IOError
+        nil
+      end
+
+      def dimensions_from(output)
+        match = output.to_s.match(/\\A(\\d+)\\s+(\\d+)\\s*\\z/)
+        return unless match
+
+        columns = Integer(match[1], 10)
+        rows = Integer(match[2], 10)
+        [columns, rows] if columns.positive? && rows.positive?
+      rescue ArgumentError
+        nil
       end
 
       def append_environment(arguments, env)
