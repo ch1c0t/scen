@@ -61,6 +61,10 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
           end
         end
 
+        expected_dimensions = capture_tmux.call(
+          "display-message", "-p", "-t", original_pane, '#{pane_width} #{pane_height}'
+        ).strip
+
         previous_environment = %w[TMUX_TMPDIR TMUX TMUX_PANE SCEN_SHARED_MARKER].to_h { |key| [key, ENV[key]] }
         ENV["TMUX_TMPDIR"] = directory
         ENV["TMUX"] = pane_environment.fetch("TMUX")
@@ -74,10 +78,11 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
           RSpec.describe "shared Tmux server" do
             scenario "shows a TUI inside the dedicated run session" do
               step "start the TUI and wait while it is visible" do
-                terminal = tui(name: "acceptance", columns: 90, rows: 28)
+                terminal = tui(name: "acceptance")
                 terminal.start(["sh", "-c", "printf 'SCEN_SHARED_READY\\\\n'; sleep 30"])
                 terminal.expect_visible("SCEN_SHARED_READY")
-                File.write(ENV.fetch("SCEN_SHARED_MARKER"), "started")
+                pane = terminal.pane_metadata
+                File.write(ENV.fetch("SCEN_SHARED_MARKER"), "#{pane.fetch('width')} #{pane.fetch('height')}")
                 sleep 0.75
               end
             end
@@ -106,7 +111,7 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
           end
           expect(visible_session).to start_with("scen-")
           Timeout.timeout(5) { sleep 0.05 until File.file?(marker) }
-          expect(File.read(marker)).to eq("started")
+          expect(File.read(marker)).to eq(expected_dimensions)
         ensure
           execution_thread.join
         end
