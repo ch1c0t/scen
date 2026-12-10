@@ -8,7 +8,7 @@ require "scen/rspec"
 RSpec.describe "Interms interactive acceptance" do
   scenario "starts, switches between, and closes shell sessions" do
     step "start the actual Interms CLI in a pseudo-terminal" do
-      @terminal = tui(name: "interms", columns: 100, rows: 32)
+      @terminal = tui(name: "interms")
       @terminal.start([ENV.fetch("INTERMS_BIN", "./bin/interms")])
       @terminal.wait_until(timeout: 5) { !@terminal.screen.strip.empty? }
     end

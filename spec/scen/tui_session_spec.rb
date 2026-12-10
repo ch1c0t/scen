@@ -8,6 +8,11 @@ RSpec.describe Scen::TUI::Session do
     previous_artifacts = ENV["SCEN_ARTIFACTS_DIR"]
     previous_alternate = ENV["SCEN_FAKE_ALTERNATE_ON"]
     previous_capture = ENV["SCEN_CAPTURE_PTY"]
+    previous_shared = ENV["SCEN_TMUX_SHARED"]
+    previous_session = ENV["SCEN_TMUX_SESSION"]
+    previous_original_pane = ENV["SCEN_TMUX_ORIGINAL_PANE"]
+    previous_show = ENV["SCEN_SHOW"]
+    %w[SCEN_TMUX_SHARED SCEN_TMUX_SESSION SCEN_TMUX_ORIGINAL_PANE SCEN_SHOW].each { |key| ENV.delete(key) }
     ENV["SCEN_TMUX"] = File.expand_path("../fixtures/fake_tmux", __dir__)
     begin
       Dir.mktmpdir("scen-tmux") do |directory|
@@ -23,6 +28,10 @@ RSpec.describe Scen::TUI::Session do
       ENV["SCEN_ARTIFACTS_DIR"] = previous_artifacts
       ENV["SCEN_FAKE_ALTERNATE_ON"] = previous_alternate
       ENV["SCEN_CAPTURE_PTY"] = previous_capture
+      ENV["SCEN_TMUX_SHARED"] = previous_shared
+      ENV["SCEN_TMUX_SESSION"] = previous_session
+      ENV["SCEN_TMUX_ORIGINAL_PANE"] = previous_original_pane
+      ENV["SCEN_SHOW"] = previous_show
     end
   end
 
@@ -44,6 +53,46 @@ RSpec.describe Scen::TUI::Session do
 
     calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
     expect(calls.flatten).to include("new-session", "capture-pane", "send-keys", "resize-window")
+  end
+
+  it "uses the full attached Tmux pane when dimensions are omitted" do
+    ENV["SCEN_SHOW"] = "1"
+    ENV["SCEN_TMUX_SHARED"] = "1"
+    ENV["SCEN_TMUX_SESSION"] = "scen-auto-size"
+    ENV["SCEN_TMUX_ORIGINAL_PANE"] = "%99"
+
+    session = described_class.new(name: "auto-sized")
+    session.start(["ruby", "-e", "sleep"])
+
+    expect(session.columns).to eq(157)
+    expect(session.rows).to eq(43)
+
+    calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
+    create_call = calls.find { |call| call.include?("new-session") }
+    expect(create_call).not_to be_nil
+    expect(create_call).not_to include("-x", "-y")
+    expect(calls.any? { |call| call.include?("window-size") && call.last == "latest" }).to be(true)
+    expect(calls.none? { |call| call.include?("resize-window") }).to be(true)
+    expect(calls.any? { |call| call.include?("switch-client") && call.include?("%1") }).to be(true)
+  end
+
+  it "keeps explicitly requested dimensions fixed in show mode" do
+    ENV["SCEN_SHOW"] = "1"
+    ENV["SCEN_TMUX_SHARED"] = "1"
+    ENV["SCEN_TMUX_SESSION"] = "scen-fixed-size"
+    ENV["SCEN_TMUX_ORIGINAL_PANE"] = "%99"
+
+    session = described_class.new(name: "fixed-size", columns: 111, rows: 35)
+    session.start(["ruby", "-e", "sleep"])
+
+    expect(session.columns).to eq(111)
+    expect(session.rows).to eq(35)
+
+    calls = File.readlines(ENV.fetch("SCEN_TMUX_LOG")).map { |line| JSON.parse(line) }
+    create_call = calls.find { |call| call.include?("new-session") }
+    expect(create_call).to include("-x", "111", "-y", "35")
+    expect(calls.any? { |call| call.include?("window-size") && call.last == "manual" }).to be(true)
+    expect(calls.any? { |call| call.include?("resize-window") }).to be(true)
   end
 
   it "captures the currently displayed screen even when the alternate buffer is active" do

@@ -31,12 +31,12 @@ module Scen
         end
       end
 
-      def create_session(name:, command:, columns:, rows:, cwd:, env:)
+      def create_session(name:, command:, columns:, rows:, cwd:, env:, auto_size: false)
         raise TUI::Error, "TUI session #{name} already exists" if @sessions.include?(name)
 
         command_line = command_line_for(command)
         if @shared
-          create_shared_window(name, command_line, columns, rows, cwd, env)
+          create_shared_window(name, command_line, columns, rows, cwd, env, auto_size)
         else
           create_private_session(name, command_line, columns, rows, cwd, env)
         end
@@ -120,6 +120,24 @@ module Scen
         "#{name}:0"
       end
 
+      def shared?
+        @shared
+      end
+
+      # Return the actual pane dimensions after the shared session has been
+      # focused. With auto sizing enabled, Tmux sizes the window from the
+      # attached client rather than from Scen defaults.
+      def pane_dimensions(name)
+        output = @client.run(
+          "display-message", "-p", "-t", pane_target(name),
+          '#{pane_width} #{pane_height}'
+        )
+        match = output.match(/\A\s*(\d+)\s+(\d+)\s*\z/)
+        raise TUI::Error, "Could not determine Tmux pane dimensions for #{name}: #{output.inspect}" unless match
+
+        [match[1].to_i, match[2].to_i]
+      end
+
       def session_exists?(name)
         if @shared
           @client.success?("list-panes", "-t", pane_target(name))
@@ -140,13 +158,15 @@ module Scen
         @client.run("set-option", "-w", "-t", "#{name}:0", "window-size", "manual")
       end
 
-      def create_shared_window(name, command_line, columns, rows, cwd, env)
+      def create_shared_window(name, command_line, columns, rows, cwd, env, auto_size)
         window_name = name.to_s.gsub(/[^A-Za-z0-9_-]/, "-")[0, 32]
         arguments = if @session_created
           ["new-window", "-d", "-P", "-F", '#{window_id} #{pane_id}', "-t", @session_name, "-n", window_name]
         else
-          ["new-session", "-d", "-P", "-F", '#{window_id} #{pane_id}',
-           "-s", @session_name, "-n", window_name, "-x", columns.to_s, "-y", rows.to_s]
+          args = ["new-session", "-d", "-P", "-F", '#{window_id} #{pane_id}',
+                  "-s", @session_name, "-n", window_name]
+          args.concat(["-x", columns.to_s, "-y", rows.to_s]) unless auto_size
+          args
         end
         arguments.concat(["-c", cwd]) if cwd
         append_environment(arguments, env)
@@ -160,8 +180,14 @@ module Scen
 
         @targets[name] = { window_id: window_id, pane_id: pane_id }
         @client.run("set-option", "-w", "-t", window_id, "remain-on-exit", "on")
-        @client.run("set-option", "-w", "-t", window_id, "window-size", "manual")
-        @client.run("resize-window", "-t", window_id, "-x", columns.to_s, "-y", rows.to_s)
+        if auto_size
+          # latest follows the client that is displaying this run's session;
+          # it also keeps the pane in sync when the terminal is resized.
+          @client.run("set-option", "-w", "-t", window_id, "window-size", "latest")
+        else
+          @client.run("set-option", "-w", "-t", window_id, "window-size", "manual")
+          @client.run("resize-window", "-t", window_id, "-x", columns.to_s, "-y", rows.to_s)
+        end
         @session_created = true
       end
 

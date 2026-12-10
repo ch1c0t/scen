@@ -32,13 +32,21 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
         )
         expect(status).to be_success, stderr
 
+        # The shell creates the file before `env` has finished writing it.
+        # Wait for both Tmux variables rather than racing the partial file.
+        pane_environment = {}
         Timeout.timeout(5) do
-          sleep 0.05 until File.file?(env_file)
+          loop do
+            if File.file?(env_file)
+              pane_environment = File.readlines(env_file, chomp: true).filter_map do |line|
+                key, value = line.split("=", 2)
+                [key, value] if key
+              end.to_h
+              break if pane_environment["TMUX"] && pane_environment["TMUX_PANE"]
+            end
+            sleep 0.05
+          end
         end
-        pane_environment = File.readlines(env_file, chomp: true).filter_map do |line|
-          key, value = line.split("=", 2)
-          [key, value] if key
-        end.to_h
         original_pane = pane_environment.fetch("TMUX_PANE")
         expect(pane_environment.fetch("TMUX")).not_to be_empty
 

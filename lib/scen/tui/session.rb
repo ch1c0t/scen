@@ -12,16 +12,31 @@ module Scen
         HOME XDG_CONFIG_HOME
       ].freeze
 
-      attr_reader :name, :columns, :rows
+      attr_reader :name
 
-      def initialize(name: nil, columns: 100, rows: 32, cwd: Dir.pwd, env: {}, keep: Scen.keep?, capture_output: nil)
-        raise ConfigurationError, "Terminal columns and rows must be positive" unless columns.to_i.positive? && rows.to_i.positive?
+      def columns
+        refresh_dimensions
+        @columns
+      end
+
+      def rows
+        refresh_dimensions
+        @rows
+      end
+
+      def initialize(name: nil, columns: nil, rows: nil, cwd: Dir.pwd, env: {}, keep: Scen.keep?, capture_output: nil)
+        if (!columns.nil? && !columns.to_i.positive?) || (!rows.nil? && !rows.to_i.positive?)
+          raise ConfigurationError, "Terminal columns and rows must be positive"
+        end
 
         @name = (name || "scen-#{Process.pid}-#{SecureRandom.hex(3)}").gsub(/[^A-Za-z0-9_-]/, "-")
         raise ConfigurationError, "TUI session name cannot be empty" if @name.empty?
 
-        @columns = columns.to_i
-        @rows = rows.to_i
+        # Omitted dimensions follow the attached Tmux client in --show mode.
+        # Headless sessions retain the deterministic 100x32 default.
+        @auto_size = columns.nil? && rows.nil?
+        @columns = columns.nil? ? 100 : columns.to_i
+        @rows = rows.nil? ? 32 : rows.to_i
         @cwd = File.expand_path(cwd)
         @env = env.transform_keys(&:to_s).transform_values(&:to_s)
         @command = nil
@@ -56,8 +71,12 @@ module Scen
           columns: columns,
           rows: rows,
           cwd: @cwd,
-          env: @env
+          env: @env,
+          auto_size: @auto_size
         )
+        if @auto_size && TUI.server.shared?
+          @columns, @rows = TUI.server.pane_dimensions(name)
+        end
         start_output_capture if @capture_output
         emit_interaction(
           "tui_started", executable: @command, command_type: @command_type,
@@ -148,6 +167,7 @@ module Scen
         raise ArgumentError, "Terminal dimensions must be positive" unless columns.to_i.positive? && rows.to_i.positive?
 
         TUI.server_client.run("resize-window", "-t", TUI.server.window_target(name), "-x", columns.to_s, "-y", rows.to_s)
+        @auto_size = false
         @columns = columns.to_i
         @rows = rows.to_i
         emit_interaction("terminal_resized", columns: @columns, rows: @rows)
@@ -337,6 +357,12 @@ module Scen
       def pane_dead?
         value = TUI.server_client.run("display-message", "-p", "-t", target, '#{pane_dead}', allow_failure: true).strip
         value == "1"
+      end
+
+      def refresh_dimensions
+        return unless @started && !@stopped && @auto_size && TUI.server.shared?
+
+        @columns, @rows = TUI.server.pane_dimensions(name)
       end
 
       def ensure_started!

@@ -30,7 +30,11 @@ Tmux socket and an attach command.
 
 start accepts argv arrays (recommended) or shell command strings. Use cwd:
 and env: to control the child process. Each TUI session runs in a dedicated
-Tmux session. screen and visible_screen capture the buffer currently displayed.
+Tmux session. Omit `columns:` and `rows:` to let `--show` use the full size
+of the attached Tmux client; Scen tracks the actual pane dimensions and lets
+Tmux resize the window with the client. Explicit dimensions remain fixed.
+Headless sessions default to 100x32. screen and visible_screen capture the
+buffer currently displayed.
 screen(alternate: true) asks Tmux for its separate alternate buffer, which can
 be the saved, inactive buffer while a full-screen application is running.
 screen(history: true) also includes scrollback. Raw pane output can be recorded with `tui(capture_output: true)`
@@ -51,8 +55,10 @@ scen --show attaches a Tmux client to the current scenario's TUI. Use
 --step-delay 0.8 to slow down the sequence. The runner updates the Tmux status
 line for each step and pass/fail result.
 
-The mode requires a real terminal and tmux installed on the host. It creates
-a private socket so existing Tmux sessions and configuration are not altered.
+The mode requires a real terminal and tmux installed on the host. It uses a
+run-scoped session on the default Tmux server, leaving the user's other
+sessions intact. When run from inside Tmux, it switches the current client
+into Scen and restores the original pane at the end.
 
 
 ## Reports and diagnostic artifacts

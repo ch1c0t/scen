@@ -36,7 +36,7 @@ Create scen/interms.scen.rb:
     RSpec.describe "Interms acceptance" do
       scenario "manages multiple interactive shells" do
         step "start the real Interms executable" do
-          @terminal = tui(name: "interms", columns: 100, rows: 32)
+          @terminal = tui(name: "interms")
           @terminal.start(["./bin/interms"])
           @terminal.wait_until(timeout: 5) { !@terminal.screen.strip.empty? }
         end
@@ -102,7 +102,10 @@ created by a scenario gets its own window in that session. When Scen is run
 inside Tmux, it switches the current client into the run session and restores
 the original pane when the run finishes. Outside Tmux, it attaches a client to
 the same default server. It never kills the user's Tmux server or other
-sessions. Headless runs continue to use a private server for isolation.
+sessions. Windows whose dimensions are omitted follow the attached Tmux
+client's full width and height, including later terminal resizes. Explicit
+columns and rows remain fixed. Headless runs continue to use a private server
+and default to 100x32 unless dimensions are supplied.
 
 The application owns the terminal screen; scenario progress appears in the
 status line. The test process streams output when not in show mode.
@@ -135,7 +138,7 @@ text nor terminal output text is written to the activity timeline.
 
 ## TUI API
 
-    terminal = tui(name: "my-app", columns: 100, rows: 32, capture_output: true)
+    terminal = tui(name: "my-app", capture_output: true)
     terminal.start(["./bin/my-app", "--interactive"], cwd: Dir.pwd,
                    env: {"APP_ENV" => "test"})
 
@@ -150,6 +153,10 @@ text nor terminal output text is written to the activity timeline.
     terminal.alive?
     terminal.wait_for_exit(timeout: 5)
     terminal.stop
+
+Omit `columns:` and `rows:` to use the full attached Tmux client size during
+`--show`. When running headlessly, omitted dimensions default to 100x32.
+Pass both values to choose an explicit size.
 
 Use `SCEN_CAPTURE_PTY=1 bundle exec scen` to enable raw output capture
 for every session. Capture is opt-in because pane output may contain secrets.
