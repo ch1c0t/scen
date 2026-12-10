@@ -107,6 +107,12 @@ sessions. Headless runs continue to use a private server for isolation.
 The application owns the terminal screen; scenario progress appears in the
 status line. The test process streams output when not in show mode.
 
+When `--show` is used, omitting `columns:` and `rows:` makes a TUI use the
+current Tmux pane dimensions (or the attached terminal dimensions when Scen is
+run outside Tmux). Such windows track the attached client's size as it changes.
+Explicit dimensions are honored. Headless runs retain the deterministic default
+of 100 columns by 32 rows.
+
 Each scenario file runs in its own Ruby process, while individual RSpec
 examples are reported as scenarios. A run creates .scen/runs/<run-id>/ with:
 
