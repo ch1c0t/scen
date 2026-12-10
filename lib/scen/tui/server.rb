@@ -208,7 +208,7 @@ module Scen
       end
 
       def dimensions_from(output)
-        match = output.to_s.match(/\\A(\\d+)\\s+(\\d+)\\s*\\z/)
+        match = output.to_s.match(/\A(\d+)\s+(\d+)\s*\z/)
         return unless match
 
         columns = Integer(match[1], 10)
