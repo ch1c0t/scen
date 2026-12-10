@@ -107,6 +107,11 @@ sessions. Headless runs continue to use a private server for isolation.
 The application owns the terminal screen; scenario progress appears in the
 status line. The test process streams output when not in show mode.
 
+Live output keeps scenario headings at the left edge and indents step lines,
+step results, and scenario outcomes by two spaces. The Markdown report uses the
+same hierarchy, grouping each scenario's result and step summaries beneath its
+heading.
+
 When `--show` is used, omitting `columns:` and `rows:` makes a TUI use the
 current Tmux pane dimensions (or the attached terminal dimensions when Scen is
 run outside Tmux). Such windows track the attached client's size as it changes.

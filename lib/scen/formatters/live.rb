@@ -26,19 +26,19 @@ module Scen
 
       def example_passed(notification)
         finish_scenario(notification.example, "passed")
-        emit("PASS      #{notification.example.full_description}", "✓ scenario passed")
+        emit("  SCENARIO PASS  #{notification.example.full_description}", "  ✓ scenario passed")
       end
 
       def example_failed(notification)
         example = notification.example
         error = example.exception
         finish_scenario(example, "failed", error)
-        emit("FAIL      #{example.full_description}: #{error&.message}", "✗ scenario failed")
+        emit("  SCENARIO FAIL  #{example.full_description}: #{error&.message}", "  ✗ scenario failed")
       end
 
       def example_pending(notification)
         finish_scenario(notification.example, "pending")
-        emit("PENDING   #{notification.example.full_description}", "○ scenario pending")
+        emit("  SCENARIO PENDING  #{notification.example.full_description}", "  ○ scenario pending")
       end
 
       def dump_failures(notification)

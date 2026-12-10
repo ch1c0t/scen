@@ -196,7 +196,8 @@ module Scen
       ]
       %i[files scenarios steps].each do |unit|
         values = summary_data.fetch(unit)
-        lines << "| #{unit.to_s.capitalize} | #{values[:total]} | #{values[:passed]} | #{values[:failed]} | #{values[:error]} | #{values[:pending]} | #{values[:skipped]} | #{values[:timed_out]} | #{values[:interrupted]} |"
+        label = unit == :steps ? "&nbsp;&nbsp;Steps" : unit.to_s.capitalize
+        lines << "| #{label} | #{values[:total]} | #{values[:passed]} | #{values[:failed]} | #{values[:error]} | #{values[:pending]} | #{values[:skipped]} | #{values[:timed_out]} | #{values[:interrupted]} |"
       end
 
       lines.concat(["", "## Scenario files", "",
@@ -229,18 +230,21 @@ module Scen
         end
       end
 
-      lines.concat(["", "## Step details", ""])
+      lines.concat(["", "## Scenario steps", ""])
       results.each do |result|
         result.scenarios.each do |scenario|
           lines << "### #{markdown_cell(scenario.description)}"
           lines << ""
-          lines << "| Step | Result | Duration | Source |"
-          lines << "|---|---|---:|---|"
-          scenario.steps.each do |step|
-            source = step.source_location ? format_location(step.source_location) : "—"
-            lines << "| #{markdown_cell(step.description)} | **#{step.status.to_s.upcase}** | #{format("%.2f", step.duration)}s | #{markdown_cell(source)} |"
+          lines << "  - **SCENARIO #{scenario.status.to_s.upcase}** — #{format("%.2f", scenario.duration)}s"
+          if scenario.steps.empty?
+            lines << "  - *No steps recorded.*"
+          else
+            scenario.steps.each do |step|
+              source = step.source_location ? " (#{markdown_cell(format_location(step.source_location))})" : ""
+              lines << "  - **STEP #{step.status.to_s.upcase}** #{markdown_cell(step.description)} — #{format("%.2f", step.duration)}s#{source}"
+            end
           end
-          lines << "" unless scenario.steps.empty?
+          lines << ""
         end
       end
 

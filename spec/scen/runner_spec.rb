@@ -131,10 +131,11 @@ RSpec.describe Scen::Runner do
       marker = File.join(directory, "marker")
       previous_marker = ENV["SCEN_TEST_MARKER"]
       ENV["SCEN_TEST_MARKER"] = marker
+      output = StringIO.new
       runner = described_class.new(
         directory: scenario_dir,
         report_root: File.join(directory, "runs"),
-        output: StringIO.new
+        output: output
       )
 
       expect(runner.run).to eq(1)
@@ -142,6 +143,19 @@ RSpec.describe Scen::Runner do
       expect(summary[:files].values_at(:total, :failed)).to eq([1, 1])
       expect(summary[:scenarios].values_at(:total, :passed, :failed)).to eq([2, 1, 1])
       expect(summary[:steps].values_at(:total, :passed, :failed, :skipped)).to eq([3, 1, 1, 1])
+      expect(output.string).to match(/^  Steps: /)
+
+      scenario_log = File.read(runner.report.results.first.log_path)
+      expect(scenario_log).to include(
+        "SCENARIO  structured acceptance works\n",
+        "  STEP  first successful action\n"
+      )
+      expect(scenario_log).to match(/^  PASS  first successful action /)
+      expect(scenario_log).to include("  SCENARIO PASS  structured acceptance works\n")
+      expect(scenario_log).to include("  STEP  the failing action\n")
+      expect(scenario_log).to match(/^  FAIL  the failing action /)
+      expect(scenario_log).to include("  SKIP  the action that must not run (not run after a preceding step failed)\n")
+      expect(scenario_log).to include("  SCENARIO FAIL  structured acceptance fails with useful step information:")
 
       report_json = JSON.parse(File.read(File.join(runner.report.directory, "report.json")))
       expect(report_json.fetch("schema_version")).to eq(1)
@@ -158,6 +172,14 @@ RSpec.describe Scen::Runner do
                                   "the action that must not run", "sentinel failure",
                                   "TUI activity", "pressed C-Space in test-terminal",
                                   "Terminal expectation", "READY", "Loading screen")
+      step_details = markdown.split("## Scenario steps\n", 2).fetch(1).split("\n## Failures", 2).fetch(0)
+      expect(step_details).to include(
+        "### structured acceptance works\n\n  - **SCENARIO PASSED**",
+        "  - **STEP PASSED** first successful action",
+        "### structured acceptance fails with useful step information\n\n  - **SCENARIO FAILED**",
+        "  - **STEP FAILED** the failing action",
+        "  - **STEP SKIPPED** the action that must not run"
+      )
 
       junit = File.read(File.join(runner.report.directory, "junit.xml"))
       expect(junit).to include('tests="2"', 'failures="1"', "sentinel failure", "READY", "Loading screen")
