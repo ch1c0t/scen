@@ -18,7 +18,7 @@ module Scen
           started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           source = step.block.source_location
           source_location = source && { path: source[0], line: source[1] }
-          emit("STEP  #{step.description}", "→ #{step.description}")
+          emit("  STEP  #{step.description}", "  → #{step.description}")
           Events.emit(
             "step_started", scenario_id: scenario_id, step_id: step_id,
             description: step.description, source_location: source_location
@@ -32,7 +32,7 @@ module Scen
               description: step.description, duration_ms: duration_ms,
               source_location: source_location
             )
-            emit(format("PASS  #{step.description} (%.2fs)", duration_ms / 1000.0), "✓ #{step.description}")
+            emit(format("  PASS  #{step.description} (%.2fs)", duration_ms / 1000.0), "  ✓ #{step.description}")
           rescue Exception => error # preserve step context before RSpec handles the failure
             duration_ms = elapsed_ms(started_at)
             Events.emit(
@@ -40,7 +40,7 @@ module Scen
               description: step.description, duration_ms: duration_ms,
               source_location: source_location, error: Events.exception_payload(error)
             )
-            emit(format("FAIL  #{step.description} (%.2fs): %s", duration_ms / 1000.0, error.message), "✗ #{step.description}")
+            emit(format("  FAIL  #{step.description} (%.2fs): %s", duration_ms / 1000.0, error.message), "  ✗ #{step.description}")
             emit_skipped_steps(steps, index + 1, scenario_id)
             raise
           ensure
@@ -69,6 +69,7 @@ module Scen
             source_location: source_location,
             reason: "A preceding step failed."
           )
+          emit("  SKIP  #{step.description} (not run after a preceding step failed)", "  ○ #{step.description}")
         end
       end
 

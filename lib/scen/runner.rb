@@ -303,7 +303,7 @@ module Scen
       end
       @output.puts("\n#{format_counts.call("Files", summary[:files])}")
       @output.puts(format_counts.call("Scenarios", summary[:scenarios]))
-      @output.puts(format_counts.call("Steps", summary[:steps]))
+      @output.puts("  #{format_counts.call("Steps", summary[:steps])}")
     end
 
     def print_report_paths
