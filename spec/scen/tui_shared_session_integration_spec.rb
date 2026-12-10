@@ -82,7 +82,7 @@ RSpec.describe "Scen visible mode on an existing Tmux server" do
                 terminal.start(["sh", "-c", "printf 'SCEN_SHARED_READY\\\\n'; sleep 30"])
                 terminal.expect_visible("SCEN_SHARED_READY")
                 pane = terminal.pane_metadata
-                File.write(ENV.fetch("SCEN_SHARED_MARKER"), "#{pane.fetch('width')} #{pane.fetch('height')}")
+                File.write(ENV.fetch("SCEN_SHARED_MARKER"), "\#{pane.fetch('width')} \#{pane.fetch('height')}")
                 sleep 0.75
               end
             end
