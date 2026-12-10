@@ -5,7 +5,9 @@ require "json"
 
 File.open(ENV.fetch("SCEN_TMUX_LOG"), "a") { |file| file.puts(JSON.generate(ARGV)) }
 
-if ARGV.include?("capture-pane")
+if ARGV.include?("-P") && ARGV.include?("-F")
+  puts "@1 %1"
+elsif ARGV.include?("capture-pane")
   puts(ARGV.include?("-a") ? "FAKE_ALTERNATE_SCREEN_READY" : "FAKE_SCREEN_READY")
 elsif ARGV.include?("display-message") && ARGV.include?("-p")
   if ARGV.any? { |argument| argument.include?("pane_pid") }
