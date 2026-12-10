@@ -73,7 +73,7 @@ RSpec.describe Scen::TUI::Server do
       server = described_class.new(show: true, keep: false)
       allow(server.client).to receive(:run)
         .with("display-message", "-p", "-t", "%99", '#{pane_width} #{pane_height}', allow_failure: true)
-        .and_return("147 48\\n")
+        .and_return("147 48\n")
 
       expect(server.follow_client_size?).to be(true)
       expect(server.default_dimensions).to eq([147, 48])
