@@ -14,14 +14,16 @@ module Scen
 
       attr_reader :name, :columns, :rows
 
-      def initialize(name: nil, columns: 100, rows: 32, cwd: Dir.pwd, env: {}, keep: Scen.keep?, capture_output: nil)
-        raise ConfigurationError, "Terminal columns and rows must be positive" unless columns.to_i.positive? && rows.to_i.positive?
-
+      def initialize(name: nil, columns: nil, rows: nil, cwd: Dir.pwd, env: {}, keep: Scen.keep?, capture_output: nil)
         @name = (name || "scen-#{Process.pid}-#{SecureRandom.hex(3)}").gsub(/[^A-Za-z0-9_-]/, "-")
         raise ConfigurationError, "TUI session name cannot be empty" if @name.empty?
 
-        @columns = columns.to_i
-        @rows = rows.to_i
+        server = TUI.server
+        default_columns, default_rows = server.default_dimensions
+        @auto_size = columns.nil? && rows.nil? && server.follow_client_size?
+        @columns = (columns || default_columns).to_i
+        @rows = (rows || default_rows).to_i
+        raise ConfigurationError, "Terminal columns and rows must be positive" unless @columns.positive? && @rows.positive?
         @cwd = File.expand_path(cwd)
         @env = env.transform_keys(&:to_s).transform_values(&:to_s)
         @command = nil
@@ -56,7 +58,8 @@ module Scen
           columns: columns,
           rows: rows,
           cwd: @cwd,
-          env: @env
+          env: @env,
+          auto_size: @auto_size
         )
         start_output_capture if @capture_output
         emit_interaction(
