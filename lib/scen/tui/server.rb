@@ -163,10 +163,11 @@ module Scen
         arguments = if @session_created
           ["new-window", "-d", "-P", "-F", '#{window_id} #{pane_id}', "-t", @session_name, "-n", window_name]
         else
-          ["new-session", "-d", "-P", "-F", '#{window_id} #{pane_id}',
-           "-s", @session_name, "-n", window_name]
+          args = ["new-session", "-d", "-P", "-F", '#{window_id} #{pane_id}',
+                  "-s", @session_name, "-n", window_name]
+          args.concat(["-x", columns.to_s, "-y", rows.to_s]) unless auto_size
+          args
         end
-        arguments.concat(["-x", columns.to_s, "-y", rows.to_s]) unless auto_size
         arguments.concat(["-c", cwd]) if cwd
         append_environment(arguments, env)
         arguments << command_line
